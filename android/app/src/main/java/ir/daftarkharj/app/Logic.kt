@@ -1,0 +1,191 @@
+package ir.daftarkharj.app
+
+// منطق خالص اپ (بدون وابستگی به اندروید)
+
+data class Entry(
+    val id: String,
+    val amount: Long,      // تومان
+    val title: String,
+    val cat: String,
+    val income: Boolean,
+    val date: String,      // میلادی yyyy-MM-dd
+    val time: String       // HH:mm
+)
+
+data class Parsed(
+    val amount: Long,
+    val title: String,
+    val income: Boolean? = null,
+    val date: String? = null,
+    val time: String? = null
+)
+
+val EXPENSE_CATS = listOf("خوراک", "رفت‌وآمد", "خرید", "قبض و اجاره", "درمان", "تفریح",
+    "اسنپ‌پی", "دیجی‌پی", "قسط موتور", "ضایعات انبار", "سایر")
+val INCOME_CATS = listOf("حقوق", "فروش", "طلب برگشتی", "سایر")
+private val ICONS = mapOf("خوراک" to "🍞", "رفت‌وآمد" to "🚕", "خرید" to "🛍️", "قبض و اجاره" to "🧾",
+    "درمان" to "💊", "تفریح" to "🎬", "اسنپ‌پی" to "💳", "دیجی‌پی" to "💰", "قسط موتور" to "🏍️",
+    "ضایعات انبار" to "🗑️", "حقوق" to "💼", "فروش" to "🏷️", "طلب برگشتی" to "🤝")
+
+fun iconOf(cat: String) = ICONS[cat] ?: "📦"
+
+fun latinDigits(s: String) = buildString {
+    for (c in s) append(when (c) { in '۰'..'۹' -> '0' + (c - '۰'); in '٠'..'٩' -> '0' + (c - '٠'); else -> c })
+}
+
+fun faDigits(s: String) = buildString { for (c in s) append(if (c in '0'..'9') '۰' + (c - '0') else c) }
+
+fun money(n: Long): String {
+    val d = Math.abs(n).toString().reversed().chunked(3).joinToString("٬").reversed()
+    return (if (n < 0) "منفی " else "") + faDigits(d)
+}
+
+/** عدد کادر مبلغ بر حسب هزار تومان است: «۵۰» یعنی ۵۰٬۰۰۰ */
+fun thousandsToToman(input: String): Long {
+    val clean = latinDigits(input).replace('٫', '.').replace('/', '.').filter { it.isDigit() || it == '.' }
+    val v = clean.toDoubleOrNull() ?: return 0
+    return if (v > 1e10) 0 else Math.round(v * 1000)
+}
+
+// ---------- تاریخ شمسی ----------
+data class Jalali(val year: Int, val month: Int, val day: Int)
+
+private val MONTHS = listOf("فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
+    "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند")
+
+fun toJalali(gy: Int, gm: Int, gd: Int): Jalali {
+    val gdm = intArrayOf(0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334)
+    val gy2 = if (gm > 2) gy + 1 else gy
+    var days = 355666 + 365 * gy + (gy2 + 3) / 4 - (gy2 + 99) / 100 + (gy2 + 399) / 400 + gd + gdm[gm - 1]
+    var jy = -1595 + 33 * (days / 12053)
+    days %= 12053
+    jy += 4 * (days / 1461)
+    days %= 1461
+    if (days > 365) {
+        jy += (days - 1) / 365
+        days = (days - 1) % 365
+    }
+    return if (days < 186) Jalali(jy, 1 + days / 31, 1 + days % 31)
+    else Jalali(jy, 7 + (days - 186) / 30, 1 + (days - 186) % 30)
+}
+
+fun jalaliOf(iso: String): Jalali {
+    val (y, m, d) = iso.split("-").map { it.toInt() }
+    return toJalali(y, m, d)
+}
+
+fun jalaliText(iso: String): String {
+    val j = jalaliOf(iso)
+    return faDigits("${j.day} ${MONTHS[j.month - 1]} ${j.year}")
+}
+
+/** تاریخ میلادیِ معادل ماه/روز شمسی، با جستجو در حوالی امروز */
+fun fromJalali(year: Int?, month: Int, day: Int, today: String): String? {
+    var (y, m, d) = today.split("-").map { it.toInt() }
+    repeat(800) {
+        val j = toJalali(y, m, d)
+        if (j.month == month && j.day == day && (year == null || j.year % 100 == year % 100))
+            return "%04d-%02d-%02d".format(java.util.Locale.US, y, m, d)
+        d--
+        if (d == 0) {
+            m--
+            if (m == 0) { m = 12; y-- }
+            val leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
+            d = intArrayOf(31, if (leap) 29 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[m - 1]
+        }
+    }
+    return null
+}
+
+// ---------- متن گفتاری و پیامک بانک ----------
+private val WORDS = mapOf("یک" to 1, "یه" to 1, "دو" to 2, "سه" to 3, "چهار" to 4, "پنج" to 5, "شش" to 6,
+    "شیش" to 6, "هفت" to 7, "هشت" to 8, "نه" to 9, "ده" to 10, "یازده" to 11, "دوازده" to 12,
+    "سیزده" to 13, "چهارده" to 14, "پانزده" to 15, "پونزده" to 15, "شانزده" to 16, "شونزده" to 16,
+    "هفده" to 17, "هجده" to 18, "هیجده" to 18, "نوزده" to 19, "بیست" to 20, "سی" to 30, "چهل" to 40,
+    "پنجاه" to 50, "شصت" to 60, "هفتاد" to 70, "هشتاد" to 80, "نود" to 90, "صد" to 100, "یکصد" to 100,
+    "دویست" to 200, "سیصد" to 300, "چهارصد" to 400, "پانصد" to 500, "پونصد" to 500, "ششصد" to 600,
+    "شیشصد" to 600, "هفتصد" to 700, "هشتصد" to 800, "نهصد" to 900)
+
+private fun normalize(s: String) = latinDigits(s).replace('ي', 'ی').replace('ك', 'ک').replace(Regex("[,٬،]"), "")
+
+fun parseSpoken(text: String): Parsed? {
+    var total = 0.0
+    var cur = 0.0
+    var scaled = false
+    var found = false
+    val rest = mutableListOf<String>()
+    for (w in normalize(text).split(Regex("\\s+")).filter { it.isNotEmpty() }) {
+        val number = if (w.matches(Regex("\\d+(\\.\\d+)?"))) w.toDouble() else WORDS[w]?.toDouble()
+        if (number != null) {
+            cur += number; found = true
+        } else if (w == "هزار" || w == "میلیون") {
+            total += (if (cur == 0.0) 1.0 else cur) * (if (w == "هزار") 1e3 else 1e6)
+            cur = 0.0; scaled = true; found = true
+        } else if (w == "و" && found) {
+            continue
+        } else if (w !in listOf("تومان", "تومن", "تا")) {
+            rest.add(w)
+        }
+    }
+    if (!found) return null
+    var n = total + cur
+    if (!scaled && n < 1000) n *= 1000
+    return Parsed(Math.round(n), rest.joinToString(" "))
+}
+
+/** مبلغ پیامک بانک ریال فرض می‌شود، مگر نوشته باشد تومان */
+fun parseSms(raw: String, today: String): Parsed? {
+    val t = normalize(raw)
+    if (!Regex("برداشت|خرید|مبلغ|انتقال|مانده|حساب|کارت|واریز").containsMatchIn(t) ||
+        !Regex("\\d{4}").containsMatchIn(t)) return null
+    val lines = t.split("\n").filterNot { Regex("مانده|موجودی").containsMatchIn(it) }
+    val deposit = lines.firstOrNull { Regex("واریز|\\d\\s*\\+|\\+\\s*\\d").containsMatchIn(it) }
+    var amount = 0L
+    var unit = ""
+    for (line in if (deposit != null) listOf(deposit) else lines) {
+        val m = (if (deposit != null) Regex("(\\d{4,})\\s*(تومان|ریال)?").find(line) else null)
+            ?: Regex("(?:برداشت|خرید|مبلغ|انتقال)[^\\d]*?(\\d{4,})\\s*(تومان|ریال)?").find(line)
+            ?: Regex("(?:^|[\\s:])-\\s*(\\d{4,})").find(line)
+            ?: Regex("(\\d{4,})\\s*-(?!\\d)").find(line)
+        if (m != null) {
+            amount = m.groupValues[1].toLongOrNull() ?: 0
+            unit = m.groupValues.getOrElse(2) { "" }
+            break
+        }
+    }
+    val time = Regex("(?<!\\d)([01]?\\d|2[0-3]):([0-5]\\d)").find(t)
+        ?.let { it.groupValues[1].padStart(2, '0') + ":" + it.groupValues[2] }
+    val date = Regex("(?<![\\d/])(?:(1[34]\\d\\d|0\\d)/)?(0?[1-9]|1[0-2])/(0?[1-9]|[12]\\d|3[01])(?![\\d/])").find(t)
+        ?.let { fromJalali(it.groupValues[1].toIntOrNull(), it.groupValues[2].toInt(), it.groupValues[3].toInt(), today) }
+    val title = when {
+        deposit != null -> "واریز بانکی"
+        t.contains("خرید") -> "خرید با کارت"
+        else -> "برداشت بانکی"
+    }
+    return Parsed(if (unit == "تومان") amount else Math.round(amount / 10.0), title, deposit != null, date, time)
+}
+
+fun looksLikeIncome(title: String) = Regex("دریافتی|واریز|حقوق گرفتم|فروختم").containsMatchIn(title)
+
+fun guessCategory(title: String, income: Boolean): String {
+    fun has(p: String) = Regex(p).containsMatchIn(title)
+    if (income) return when {
+        has("حقوق") -> "حقوق"
+        has("فروش|فروخت") -> "فروش"
+        has("طلب") -> "طلب برگشتی"
+        else -> "سایر"
+    }
+    return when {
+        has("اسنپ[\\s\\u200c]*پی") -> "اسنپ‌پی"
+        has("دیجی[\\s\\u200c]*پی") -> "دیجی‌پی"
+        has("قسط.*موتور|موتور.*قسط") -> "قسط موتور"
+        has("ضایعات") -> "ضایعات انبار"
+        has("تاکسی|اسنپ|مترو|اتوبوس|بنزین") -> "رفت‌وآمد"
+        has("نان|ناهار|شام|صبحانه|میوه|غذا|رستوران|قهوه") -> "خوراک"
+        has("قبض|اجاره|شارژ") -> "قبض و اجاره"
+        has("دارو|دکتر") -> "درمان"
+        has("سینما|تفریح") -> "تفریح"
+        has("خرید|لباس") -> "خرید"
+        else -> "سایر"
+    }
+}
