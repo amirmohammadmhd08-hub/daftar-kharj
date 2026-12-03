@@ -10,16 +10,19 @@ android {
         applicationId 'ir.daftarkharj.app'
         minSdk 23
         targetSdk 35
-        versionCode 3
-        versionName '2.1.0'
+        versionCode 4
+        versionName '2.1.1'
     }
-    // کلید ثابت تا نسخه‌های جدید روی قبلی نصب شوند (فقط برای استفاده شخصی)
-    signingConfigs {
-        debug {
-            storeFile file('app.keystore')
-            storePassword 'daftarkharj'
-            keyAlias 'daftar'
-            keyPassword 'daftarkharj'
+    // کلید امضا در مخزن نیست؛ در ساخت GitHub از Secrets می‌آید
+    def keystore = System.getenv('KEYSTORE_FILE')
+    if (keystore) {
+        signingConfigs {
+            debug {
+                storeFile file(keystore)
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias 'daftar'
+                keyPassword System.getenv('KEYSTORE_PASSWORD')
+            }
         }
     }
     compileOptions {
