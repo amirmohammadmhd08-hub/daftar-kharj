@@ -238,6 +238,15 @@ class MainActivity : Activity() {
         head.setPadding(ui.dp(12), ui.dp(8), ui.dp(8), ui.dp(8))
         ui.spaced(content, head)
 
+        if (store.damaged() || store.rescued().isNotEmpty()) {
+            ui.spaced(content, ui.button("بخشی از اطلاعات خوانده نشد. لمس کن تا نسخه خام کپی شود", textColor = R.color.expense) {
+                val raw = store.rescued().ifEmpty { store.rawItems() }
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("daftar-kharj-raw", raw))
+                toast("کپی شد. جای امنی نگه دار.")
+            })
+        }
+
         val kinds = ui.row()
         kinds.addView(ui.button("− خرج", if (!income) R.color.expense else R.color.soft,
             if (!income) R.color.on_accent else R.color.fg) { setKind(false) }, ui.weighted())
@@ -302,7 +311,7 @@ class MainActivity : Activity() {
     /** نزدیک‌ترین قسط پرداخت‌نشده این ماه */
     private fun nextPlan() {
         val today = jalaliOf(today())
-        val plan = store.installments().filter { it.paid != monthKey(today) }.minByOrNull { it.day } ?: return
+        val plan = store.installments().filter { !paidThrough(it, today) }.minByOrNull { it.day } ?: return
         val card = card()
         val status = when {
             today.day > plan.day -> "سررسید گذشته"
@@ -405,10 +414,18 @@ class MainActivity : Activity() {
         date = today(); time = nowTime(); customWhen = false; details = false; allCats = false
     }
 
-    private fun save(category: String) {
+    private fun save(category: String, confirmed: Boolean = false) {
         val amount = thousandsToToman(amountText)
         if (amount <= 0) return toast("اول مبلغ را وارد کن.")
         val old = editing?.let { id -> store.load().firstOrNull { it.id == id } }
+        if (category.isEmpty() && old != null && old.income != income) return toast("اول دسته را انتخاب کن.")
+        if (amount >= CONFIRM_FROM && !confirmed) {
+            AlertDialog.Builder(this).setTitle("مبلغ بزرگ است")
+                .setMessage(money(amount) + " تومان درست است؟")
+                .setPositiveButton("بله، ثبت شود") { _, _ -> save(category, true) }
+                .setNegativeButton("اصلاح می‌کنم", null).show()
+            return
+        }
         val finalCat = category.ifEmpty { old?.cat ?: "سایر" }
         val name = titleText.trim().let { if (it.isEmpty() || (old != null && it == old.cat)) finalCat else it }
         val entry = Entry(old?.id ?: UUID.randomUUID().toString(), amount, name, finalCat, income,
@@ -583,7 +600,8 @@ class MainActivity : Activity() {
         if (plans.isEmpty()) ui.spaced(content, ui.text(
             "قسط موتور، اسنپ‌پی یا دیجی‌پی را اضافه کن تا روز قبل و روز سررسید یادآوری شود.", 14f, R.color.muted))
         for (p in plans) {
-            val paid = p.paid == monthKey(today)
+            val paid = paidThrough(p, today)
+            val early = earlyDue(p, today, (1..4).map { jalaliOf(today(it)) })
             val card = card()
             card.addView(ui.text(p.name + " · " + money(p.amount) + " تومان", 16f, isBold = true))
             val status = when {
@@ -595,7 +613,11 @@ class MainActivity : Activity() {
             card.addView(ui.text("روز " + faDigits("${p.day}") + " هر ماه · " + status, 13f,
                 if (!paid && today.day >= p.day) R.color.expense else R.color.muted))
             val actions = ui.row()
-            if (!paid) actions.addView(ui.button("پرداخت شد", R.color.accent, R.color.on_accent) { pay(p) }, ui.weighted())
+            if (!paid) actions.addView(ui.button("پرداخت شد", R.color.accent, R.color.on_accent) {
+                if (early == null) pay(p, today) else chooseMonth(p, today, early)
+            }, ui.weighted())
+            else if (early != null) actions.addView(ui.button("پرداخت " + monthName(early.month),
+                R.color.accent, R.color.on_accent) { pay(p, early) }, ui.weighted())
             actions.addView(ui.button("ویرایش") { planDialog(p) }, ui.weighted())
             card.addView(actions)
             ui.spaced(content, card)
@@ -603,10 +625,16 @@ class MainActivity : Activity() {
         ui.spaced(content, ui.button("＋ قسط جدید", R.color.accent, R.color.on_accent) { planDialog(null) })
     }
 
-    private fun pay(p: Installment) {
+    private fun chooseMonth(p: Installment, current: Jalali, next: Jalali) {
+        val names = arrayOf(monthName(current.month), monthName(next.month))
+        AlertDialog.Builder(this).setTitle("این پرداخت برای کدام ماه است؟")
+            .setItems(names) { _, i -> pay(p, if (i == 0) current else next) }.show()
+    }
+
+    private fun pay(p: Installment, month: Jalali) {
         val entry = Entry(UUID.randomUUID().toString(), p.amount, p.name, p.cat, false, today(), nowTime())
         store.put(entry)
-        store.putInstallment(p.copy(paid = monthKey(jalaliOf(today()))))
+        store.putInstallment(p.copy(paid = monthKey(month)))
         SpendWidget.refresh(this)
         render()
         offerUndo("پرداخت قسط به خرج‌ها اضافه شد") {

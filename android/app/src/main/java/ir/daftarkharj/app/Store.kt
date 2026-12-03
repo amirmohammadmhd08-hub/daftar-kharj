@@ -18,6 +18,8 @@ class Store(context: Context) {
 
     fun remove(id: String) = save(load().filter { it.id != id })
 
+    fun rawItems(): String = prefs.getString("items", "") ?: ""
+
     fun backup(): String = encode(load())
 
     /** پشتیبان کامل برای فایل: ثبت‌ها و قسط‌ها */
@@ -37,6 +39,7 @@ class Store(context: Context) {
     fun removeInstallment(id: String) = saveInstallments(installments().filter { it.id != id })
 
     private fun saveInstallments(list: List<Installment>) {
+        rescue("installments") { decodeInstallments(it).size }
         prefs.edit().putString("installments", encodeInstallments(list)).apply()
     }
 
@@ -72,7 +75,30 @@ class Store(context: Context) {
     }
 
     private fun save(list: List<Entry>) {
+        rescue("items") { decode(it).size }
         prefs.edit().putString("items", encode(list)).apply()
+    }
+
+    /** اگر داده فعلی کامل خوانده نمی‌شود، پیش از بازنویسی یک نسخه خام از آن نگه دار */
+    private fun rescue(key: String, readable: (String) -> Int) {
+        val raw = prefs.getString(key, null) ?: return
+        val complete = try {
+            readable(raw) == JSONArray(raw).length()
+        } catch (e: Exception) {
+            false
+        }
+        if (!complete) prefs.edit().putString("rescue_" + key + "_" + System.currentTimeMillis(), raw).commit()
+    }
+
+    /** نسخه‌های خام نگه‌داشته‌شده، یا خالی */
+    fun rescued(): String = prefs.all.filterKeys { it.startsWith("rescue_") }.values.joinToString("\n")
+
+    /** آیا داده فعلی خراب است */
+    fun damaged(): Boolean = try {
+        val raw = prefs.getString("items", "[]") ?: "[]"
+        decode(raw).size != JSONArray(raw).length()
+    } catch (e: Exception) {
+        true
     }
 
     private fun encode(list: List<Entry>): String {

@@ -1,6 +1,7 @@
 package ir.daftarkharj.app
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -48,11 +49,13 @@ class QuickActivity : Activity() {
                 val value = thousandsToToman(amountText)
                 if (value <= 0) {
                     Toast.makeText(this, "اول مبلغ را وارد کن.", Toast.LENGTH_SHORT).show()
-                } else if (!isFinishing) {
-                    store.put(Entry(UUID.randomUUID().toString(), value, cat, cat, false, today(), nowTime()))
-                    SpendWidget.refresh(this)
-                    Toast.makeText(this, cat + " −" + money(value) + " ثبت شد", Toast.LENGTH_LONG).show()
-                    finish()
+                } else if (value >= CONFIRM_FROM) {
+                    AlertDialog.Builder(this).setTitle("مبلغ بزرگ است")
+                        .setMessage(money(value) + " تومان درست است؟")
+                        .setPositiveButton("بله، ثبت شود") { _, _ -> record(store, value, cat) }
+                        .setNegativeButton("اصلاح می‌کنم", null).show()
+                } else {
+                    record(store, value, cat)
                 }
             }, ui.weighted())
             ui.spaced(box, line, 0, 0)
@@ -62,6 +65,14 @@ class QuickActivity : Activity() {
         setContentView(ScrollView(this).apply { addView(box) })
         window.setLayout(MATCH, WRAP)
         amount.requestFocus()
+    }
+
+    private fun record(store: Store, value: Long, cat: String) {
+        if (isFinishing) return
+        store.put(Entry(UUID.randomUUID().toString(), value, cat, cat, false, today(), nowTime()))
+        SpendWidget.refresh(this)
+        Toast.makeText(this, cat + " −" + money(value) + " ثبت شد", Toast.LENGTH_LONG).show()
+        finish()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

@@ -42,10 +42,16 @@ fun money(n: Long): String {
 
 /** عدد کادر مبلغ بر حسب هزار تومان است: «۵۰» یعنی ۵۰٬۰۰۰ */
 fun thousandsToToman(input: String): Long {
-    val clean = latinDigits(input).replace('٫', '.').replace('/', '.').filter { it.isDigit() || it == '.' }
+    var text = latinDigits(input).trim().replace('٫', '.').replace('/', '.')
+    // ویرگول با یک یا دو رقم بعدش اعشار است (12,5)؛ وگرنه جداکننده هزارگان
+    if (text.matches(Regex("\\d+[,،]\\d{1,2}"))) text = text.replace(',', '.').replace('،', '.')
+    val clean = text.filter { it.isDigit() || it == '.' }
     val v = clean.toDoubleOrNull() ?: return 0
     return if (v > 1e10) 0 else Math.round(v * 1000)
 }
+
+/** مبلغ‌های از این به بالا پیش از ثبت تأیید می‌خواهند (معمولاً یعنی سه صفر اضافه تایپ شده) */
+const val CONFIRM_FROM = 10_000_000L
 
 // ---------- تاریخ شمسی ----------
 data class Jalali(val year: Int, val month: Int, val day: Int)
@@ -220,5 +226,20 @@ fun orderedCats(all: List<String>, used: List<String>): List<String> {
 fun fallsOn(day: Int, date: Jalali, next: Jalali) = date.day == day || (day > date.day && next.day == 1)
 
 fun needsReminder(i: Installment, today: Jalali, tomorrow: Jalali, afterTomorrow: Jalali): Boolean =
-    (fallsOn(i.day, today, tomorrow) && i.paid != monthKey(today)) ||
-        (fallsOn(i.day, tomorrow, afterTomorrow) && i.paid != monthKey(tomorrow))
+    (fallsOn(i.day, today, tomorrow) && !paidThrough(i, today)) ||
+        (fallsOn(i.day, tomorrow, afterTomorrow) && !paidThrough(i, tomorrow))
+
+/** آیا قسط ماهِ این تاریخ (یا ماهی بعد از آن) پرداخت شده است */
+fun paidThrough(i: Installment, date: Jalali): Boolean {
+    val parts = i.paid.split("/").mapNotNull { it.toIntOrNull() }
+    return parts.size == 2 && parts[0] * 12 + parts[1] >= date.year * 12 + date.month
+}
+
+/**
+ * سررسید ماه بعد اگر تا سه روز دیگر باشد و هنوز پرداخت نشده باشد.
+ * upcoming: تاریخ‌های فردا تا چهار روز بعد
+ */
+fun earlyDue(i: Installment, today: Jalali, upcoming: List<Jalali>): Jalali? =
+    (0 until minOf(3, upcoming.size - 1)).map { upcoming[it] to upcoming[it + 1] }
+        .firstOrNull { (date, next) -> date.month != today.month && fallsOn(i.day, date, next) && !paidThrough(i, date) }
+        ?.first
