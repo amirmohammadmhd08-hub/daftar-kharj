@@ -64,7 +64,7 @@ class QuickActivity : Activity() {
 
         setContentView(ScrollView(this).apply { addView(box) })
         window.setLayout(MATCH, WRAP)
-        amount.requestFocus()
+        amount.post { amount.requestFocus() }
     }
 
     private var done = false

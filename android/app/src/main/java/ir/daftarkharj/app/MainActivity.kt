@@ -186,8 +186,9 @@ class MainActivity : Activity() {
     }
 
     private fun openKeyboard(field: EditText) {
-        field.requestFocus()
+        // فوکوس باید بعد از چیده‌شدن کادر گرفته شود؛ قبل از آن اندروید نادیده‌اش می‌گیرد
         field.postDelayed({
+            field.requestFocus()
             (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(field, 0)
         }, 200)
     }
