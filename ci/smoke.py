@@ -45,14 +45,27 @@ def type_amount(value):
     adb("shell", "input", "text", value)
     time.sleep(1)
 
+def diag(tag):
+    focused = [(n.get("class"), n.get("text"), n.get("package")) for n in nodes() if n.get("focused") == "true"]
+    win = adb("shell", "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'").decode("utf-8", "replace")
+    ime = adb("shell", "dumpsys input_method | grep -E 'mInputShown|mServedView|mCurFocusedWindow'").decode("utf-8", "replace")
+    print("SCREEN diag", tag, "| focused:", focused, "|", " / ".join((win + ime).split()), flush=True)
+
 def start():
     adb("shell", "am", "start", "-n", PKG + "/.MainActivity")
     time.sleep(6)
 
 subprocess.run(["mkdir", "-p", "shots"])
 adb("logcat", "-c")
-start(); shot("01-home")
-type_amount("85"); shot("02-typed")
+start(); shot("01-home"); diag("start")
+type_amount("85"); shot("02-typed"); diag("typed")
+if not find("۸۵"):
+    failures.append("autofocus: typing without touching the field did nothing")
+    tap("مبلغ (سه صفر"); pos = [n for n in nodes() if "EditText" in n.get("class", "")]
+    if pos:
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", pos[0].get("bounds")))
+        adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(2)
+    type_amount("85"); shot("02b-after-tap"); diag("after-tap")
 tap("خوراک"); shot("03-saved")
 expect("برگرداندن", "save")
 type_amount("50000"); tap("خرید")
