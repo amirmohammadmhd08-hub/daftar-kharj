@@ -1,0 +1,73 @@
+"""آزمایش دود روی گوشی مجازی: اپ را باز می‌کند، چند کار اصلی را انجام می‌دهد و عکس می‌گیرد."""
+import re, subprocess, sys, time, xml.etree.ElementTree as ET
+
+PKG = "ir.daftarkharj.app"
+failures = []
+
+def adb(*args):
+    return subprocess.run(["adb", *args], capture_output=True, timeout=120).stdout
+
+def nodes():
+    for _ in range(5):
+        adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+        xml = adb("exec-out", "cat", "/sdcard/ui.xml")
+        try:
+            return list(ET.fromstring(xml).iter("node"))
+        except ET.ParseError:
+            time.sleep(2)
+    return []
+
+def find(label):
+    for n in nodes():
+        if label in (n.get("text") or "") or label == n.get("content-desc"):
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+            return (x1 + x2) // 2, (y1 + y2) // 2
+
+def tap(label):
+    pos = find(label)
+    if not pos:
+        failures.append("not found: " + label)
+        return False
+    adb("shell", "input", "tap", str(pos[0]), str(pos[1]))
+    time.sleep(2)
+    return True
+
+def expect(label, step):
+    if not find(label):
+        failures.append(step + ": expected " + label)
+
+def shot(name):
+    open(f"shots/{name}.png", "wb").write(adb("exec-out", "screencap", "-p"))
+
+def type_amount(value):
+    adb("shell", "input", "text", value)
+    time.sleep(1)
+
+def start():
+    adb("shell", "am", "start", "-n", PKG + "/.MainActivity")
+    time.sleep(6)
+
+subprocess.run(["mkdir", "-p", "shots"])
+adb("logcat", "-c")
+start(); shot("01-home")
+type_amount("85"); shot("02-typed")
+tap("خوراک"); shot("03-saved")
+expect("برگرداندن", "save")
+type_amount("50000"); tap("خرید")
+expect("مبلغ بزرگ است", "large amount"); shot("04-confirm")
+tap("اصلاح می‌کنم")
+adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1)
+tap("گزارش"); shot("05-report"); tap("بازگشت")
+tap("قسط‌ها"); shot("06-plans"); tap("قسط جدید"); shot("07-plan-dialog"); tap("انصراف"); tap("بازگشت")
+tap("تنظیمات"); shot("08-settings"); tap("بازگشت")
+extra = __import__("os").path.join(__import__("os").path.dirname(__file__), "smoke_extra.py")
+if __import__("os").path.exists(extra):
+    exec(open(extra, encoding="utf-8").read())
+
+log = adb("logcat", "-d").decode("utf-8", "replace")
+crash = [l for l in log.splitlines() if "AndroidRuntime" in l]
+if "FATAL EXCEPTION" in log:
+    failures.append("app crashed")
+    print("\n".join(crash[:60]))
+print("SMOKE RESULT:", "OK" if not failures else failures)
+sys.exit(1 if failures else 0)
