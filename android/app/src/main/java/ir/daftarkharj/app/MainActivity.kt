@@ -98,6 +98,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        render()
         SpendWidget.refresh(this)
     }
 

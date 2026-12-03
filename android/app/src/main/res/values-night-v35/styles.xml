@@ -6,4 +6,7 @@
         <item name="android:navigationBarColor">#000000</item>
         <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
     </style>
+    <style name="QuickTheme" parent="android:style/Theme.Material.Dialog.NoActionBar">
+        <item name="android:colorAccent">@color/accent</item>
+    </style>
 </resources>
