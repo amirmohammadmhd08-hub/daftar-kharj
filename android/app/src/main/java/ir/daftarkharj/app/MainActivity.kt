@@ -20,6 +20,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -173,16 +174,24 @@ class MainActivity : Activity() {
         if (screen == ENTRY) showKeyboard() else hideKeyboard()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && screen == ENTRY && editing == null) amountField?.let { openKeyboard(it) }
+    }
+
+    private fun openKeyboard(field: EditText) {
+        field.requestFocus()
+        field.postDelayed({
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(field, 0)
+        }, 200)
+    }
+
     private fun showKeyboard() {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or
             WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         val field = amountField ?: return
-        field.requestFocus()
         field.setSelection(field.text.length)
-        field.postDelayed({
-            (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
-                .showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
-        }, 150)
+        openKeyboard(field)
     }
 
     private fun hideKeyboard() {
@@ -224,6 +233,8 @@ class MainActivity : Activity() {
         head.addView(ui.iconButton(R.drawable.ic_calendar, "قسط‌ها") { go(PLANS) })
         head.addView(View(this), LinearLayout.LayoutParams(ui.dp(6), 1))
         head.addView(ui.iconButton(R.drawable.ic_gear, "تنظیمات") { go(SETTINGS) })
+        head.background = ui.rounded(R.color.card)
+        head.setPadding(ui.dp(12), ui.dp(8), ui.dp(8), ui.dp(8))
         ui.spaced(content, head)
 
         val kinds = ui.row()
@@ -281,7 +292,71 @@ class MainActivity : Activity() {
             ui.spaced(content, edit)
         } else {
             ui.spaced(content, ui.text("با لمس دسته، ثبت می‌شود.", 12f, R.color.muted).apply { gravity = Gravity.CENTER })
+            nextPlan()
+            recent(items)
+            monthTop(inMonth)
         }
+    }
+
+    /** نزدیک‌ترین قسط پرداخت‌نشده این ماه */
+    private fun nextPlan() {
+        val today = jalaliOf(today())
+        val plan = store.installments().filter { it.paid != monthKey(today) }.minByOrNull { it.day } ?: return
+        val card = card()
+        val status = when {
+            today.day > plan.day -> "سررسید گذشته"
+            today.day == plan.day -> "امروز سررسید است"
+            else -> faDigits("${plan.day - today.day}") + " روز مانده"
+        }
+        card.addView(ui.text("قسط بعدی: " + plan.name, 15f, isBold = true))
+        card.addView(ui.text(money(plan.amount) + " تومان · " + status, 13f,
+            if (today.day >= plan.day) R.color.expense else R.color.muted))
+        card.setOnClickListener { go(PLANS) }
+        ui.spaced(content, card, 10, 4)
+    }
+
+    private fun recent(items: List<Entry>) {
+        ui.spaced(content, ui.text("آخرین ثبت‌ها", 14f, R.color.muted, true), 12, 4)
+        if (items.isEmpty()) {
+            ui.spaced(content, ui.text("اولین خرجت را ثبت کن تا اینجا دیده شود.", 13f, R.color.muted))
+            return
+        }
+        for (e in items.sortedByDescending { it.date + it.time }.take(5)) ui.spaced(content, entryRow(e, true), 2, 2)
+        ui.spaced(content, ui.button("دیدن همه در گزارش") { go(REPORT) })
+    }
+
+    private fun monthTop(inMonth: List<Entry>) {
+        val spent = inMonth.filter { !it.income }
+        val total = spent.sumOf { it.amount }
+        if (total <= 0) return
+        val card = card()
+        card.addView(ui.text("بیشترین خرج این ماه", 15f, isBold = true))
+        val groups = spent.groupBy { it.cat }.mapValues { g -> g.value.sumOf { it.amount } }
+        for ((name, sum) in groups.entries.sortedByDescending { it.value }.take(3)) bar(card, name, sum, total)
+        ui.spaced(content, card, 10, 8)
+    }
+
+    private fun bar(box: LinearLayout, name: String, sum: Long, total: Long) {
+        val percent = (sum * 100 / total).toInt()
+        box.addView(ui.text(name + " · " + money(sum) + " · " + faDigits("$percent") + "٪", 13f))
+        box.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { progress = percent })
+    }
+
+    private fun entryRow(e: Entry, withDate: Boolean) = card().apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        val tint = if (e.income) R.color.income else R.color.expense
+        addView(ImageView(this@MainActivity).apply {
+            setImageResource(catIcon(e.cat))
+            setColorFilter(ui.color(tint))
+        }, LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)).apply { marginEnd = ui.dp(12) })
+        val names = ui.column()
+        names.addView(ui.text(e.title, 15f))
+        val whenText = (if (withDate) jalaliText(e.date) + " · " else "") + faDigits(e.time)
+        names.addView(ui.text(e.cat + " · " + whenText, 12f, R.color.muted))
+        addView(names, LinearLayout.LayoutParams(0, WRAP, 1f))
+        addView(ui.text((if (e.income) "＋" else "−") + money(e.amount), 15f, tint, true))
+        setOnClickListener { edit(e) }
     }
 
     private fun categoryGrid(items: List<Entry>, tint: Int) {
@@ -473,11 +548,7 @@ class MainActivity : Activity() {
             val chart = card()
             val groups = spent.groupBy { it.cat }.mapValues { g -> g.value.sumOf { it.amount } }
             for ((name, sum) in groups.entries.sortedByDescending { it.value }) {
-                val percent = (sum * 100 / total).toInt()
-                chart.addView(ui.text(name + " · " + money(sum) + " · " + faDigits("$percent") + "٪", 13f))
-                chart.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                    progress = percent
-                })
+                bar(chart, name, sum, total)
             }
             ui.spaced(content, chart)
         }
@@ -499,15 +570,7 @@ class MainActivity : Activity() {
                 day = e.date
                 ui.spaced(box, ui.text(jalaliText(day), 13f, R.color.muted, true), 8, 2)
             }
-            val line = card().apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            val names = ui.column()
-            names.addView(ui.text(e.title, 15f))
-            names.addView(ui.text(e.cat + " · " + faDigits(e.time), 12f, R.color.muted))
-            line.addView(names, LinearLayout.LayoutParams(0, WRAP, 1f))
-            line.addView(ui.text((if (e.income) "＋" else "−") + money(e.amount), 15f,
-                if (e.income) R.color.income else R.color.expense, true))
-            line.setOnClickListener { edit(e) }
-            ui.spaced(box, line, 2, 2)
+            ui.spaced(box, entryRow(e, false), 2, 2)
         }
     }
 

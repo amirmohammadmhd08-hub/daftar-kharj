@@ -24,7 +24,7 @@ private val CAT_ICONS = mapOf(
     "ضایعات انبار" to R.drawable.ic_trash, "حقوق" to R.drawable.ic_wallet, "فروش" to R.drawable.ic_tag,
     "طلب برگشتی" to R.drawable.ic_back)
 
-fun catIcon(cat: String) = CAT_ICONS[cat] ?: R.drawable.ic_more
+fun catIcon(cat: String) = CAT_ICONS[cat] ?: R.drawable.ic_box
 
 /** سازنده‌های کوچک نما با فونت وزیرمتن */
 class Ui(private val context: Context) {
