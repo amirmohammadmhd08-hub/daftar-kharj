@@ -203,8 +203,12 @@ data class Installment(
     val amount: Long,
     val day: Int,          // روز ماه شمسی ۱ تا ۳۱
     val cat: String,
-    val paid: String = ""  // آخرین ماه پرداخت‌شده «سال/ماه»
-)
+    val paid: String = "", // آخرین ماه پرداخت‌شده «سال/ماه»
+    val total: Int = 0,    // تعداد کل اقساط؛ صفر یعنی بدون پایان
+    val done: Int = 0      // تعداد پرداخت‌شده
+) {
+    val finished get() = total > 0 && done >= total
+}
 
 fun monthName(month: Int) = MONTHS[month - 1]
 
@@ -226,8 +230,8 @@ fun orderedCats(all: List<String>, used: List<String>): List<String> {
 fun fallsOn(day: Int, date: Jalali, next: Jalali) = date.day == day || (day > date.day && next.day == 1)
 
 fun needsReminder(i: Installment, today: Jalali, tomorrow: Jalali, afterTomorrow: Jalali): Boolean =
-    (fallsOn(i.day, today, tomorrow) && !paidThrough(i, today)) ||
-        (fallsOn(i.day, tomorrow, afterTomorrow) && !paidThrough(i, tomorrow))
+    !i.finished && ((fallsOn(i.day, today, tomorrow) && !paidThrough(i, today)) ||
+        (fallsOn(i.day, tomorrow, afterTomorrow) && !paidThrough(i, tomorrow)))
 
 /** آیا قسط ماهِ این تاریخ (یا ماهی بعد از آن) پرداخت شده است */
 fun paidThrough(i: Installment, date: Jalali): Boolean {

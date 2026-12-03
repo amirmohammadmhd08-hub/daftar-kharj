@@ -18,6 +18,7 @@ class Reminder : BroadcastReceiver() {
             schedule(context)
             return
         }
+        AutoBackup.runIfDue(context)
         val now = jalaliOf(today())
         val next = jalaliOf(today(1))
         val after = jalaliOf(today(2))

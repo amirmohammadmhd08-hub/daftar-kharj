@@ -46,7 +46,7 @@ class Store(context: Context) {
     private fun encodeInstallments(list: List<Installment>): String {
         val array = JSONArray()
         for (i in list) array.put(JSONObject().put("id", i.id).put("name", i.name).put("amount", i.amount)
-            .put("day", i.day).put("cat", i.cat).put("paid", i.paid))
+            .put("day", i.day).put("cat", i.cat).put("paid", i.paid).put("total", i.total).put("done", i.done))
         return array.toString()
     }
 
@@ -55,7 +55,7 @@ class Store(context: Context) {
         return (0 until array.length()).mapNotNull { n ->
             val o = array.getJSONObject(n)
             Installment(o.optString("id"), o.optString("name"), o.optLong("amount"), o.optInt("day"),
-                o.optString("cat"), o.optString("paid"))
+                o.optString("cat"), o.optString("paid"), o.optInt("total"), o.optInt("done"))
                 .takeIf { it.id.isNotEmpty() && it.amount > 0 && it.day in 1..31 }
         }
     }

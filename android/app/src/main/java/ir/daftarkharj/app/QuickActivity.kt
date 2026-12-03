@@ -67,16 +67,44 @@ class QuickActivity : Activity() {
         amount.requestFocus()
     }
 
+    private var done = false
+    private var lastId = ""
+
     private fun record(store: Store, value: Long, cat: String) {
-        if (isFinishing) return
-        store.put(Entry(UUID.randomUUID().toString(), value, cat, cat, false, today(), nowTime()))
+        if (isFinishing || done) return
+        val id = UUID.randomUUID().toString()
+        store.put(Entry(id, value, cat, cat, false, today(), nowTime()))
+        lastId = id
         SpendWidget.refresh(this)
-        Toast.makeText(this, cat + " −" + money(value) + " ثبت شد", Toast.LENGTH_LONG).show()
-        finish()
+        done = true
+        showDone(store, cat + " −" + money(value) + " ثبت شد")
+    }
+
+    /** تأیید ثبت با امکان برگرداندن؛ پس از چهار ثانیه بسته می‌شود */
+    private fun showDone(store: Store, message: String) {
+        val ui = Ui(this)
+        val box = ui.column().apply {
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setBackgroundColor(ui.color(R.color.bg))
+            setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
+        }
+        ui.spaced(box, ui.text("✓ " + message, 16f, isBold = true))
+        val row = ui.row()
+        row.addView(ui.button("برگرداندن") {
+            store.remove(lastId)
+            SpendWidget.refresh(this)
+            Toast.makeText(this, "برگشت.", Toast.LENGTH_SHORT).show()
+            finish()
+        }, ui.weighted())
+        row.addView(ui.button("تمام", R.color.accent, R.color.on_accent) { finish() }, ui.weighted())
+        ui.spaced(box, row)
+        setContentView(box)
+        box.postDelayed({ finish() }, 4000)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putString("amount", findViewById<android.widget.EditText>(R.id.quick_amount).text.toString())
+        val field = findViewById<android.widget.EditText?>(R.id.quick_amount) ?: return
+        outState.putString("amount", field.text.toString())
     }
 }

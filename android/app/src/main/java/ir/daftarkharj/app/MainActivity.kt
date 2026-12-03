@@ -3,7 +3,6 @@ package ir.daftarkharj.app
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -22,6 +21,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.NumberPicker
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
@@ -33,6 +33,7 @@ private const val REQUEST_CSV = 2
 private const val REQUEST_SAVE_BACKUP = 3
 private const val REQUEST_OPEN_BACKUP = 4
 private const val REQUEST_NOTIFY = 5
+private const val REQUEST_FOLDER = 6
 
 private const val ENTRY = 0
 private const val REPORT = 1
@@ -49,6 +50,7 @@ class MainActivity : Activity() {
 
     // فرم ثبت
     private var editing: String? = null
+    private var editFrom = ENTRY
     private var income = false
     private var cat = ""          // دسته انتخاب‌شده (ویرایش یا حدس از متن)
     private var amountText = ""
@@ -76,6 +78,7 @@ class MainActivity : Activity() {
         savedInstanceState?.let {
             screen = it.getInt("screen")
             editing = it.getString("editing")
+            editFrom = it.getInt("from")
             income = it.getBoolean("income")
             cat = it.getString("cat") ?: ""
             amountText = it.getString("amount") ?: ""
@@ -89,6 +92,7 @@ class MainActivity : Activity() {
         buildShell()
         if (savedInstanceState == null) handleIntent(intent) else render()
         Reminder.schedule(this)
+        AutoBackup.runIfDue(this)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -106,6 +110,7 @@ class MainActivity : Activity() {
         super.onSaveInstanceState(outState)
         outState.putInt("screen", screen)
         outState.putString("editing", editing)
+        outState.putInt("from", editFrom)
         outState.putBoolean("income", income)
         outState.putString("cat", cat)
         outState.putString("amount", amountText)
@@ -120,8 +125,8 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (screen != ENTRY || editing != null) {
+            screen = if (editing != null) editFrom else ENTRY
             if (editing != null) resetForm()
-            screen = ENTRY
             render()
         } else {
             @Suppress("DEPRECATION")
@@ -298,7 +303,7 @@ class MainActivity : Activity() {
             ui.spaced(content, ui.button("ذخیره تغییرات", R.color.accent, R.color.on_accent) { save(cat) })
             val edit = ui.row()
             edit.addView(ui.button("حذف", textColor = R.color.expense) { deleteEditing() }, ui.weighted())
-            edit.addView(ui.button("انصراف") { resetForm(); go(REPORT) }, ui.weighted())
+            edit.addView(ui.button("انصراف") { resetForm(); go(editFrom) }, ui.weighted())
             ui.spaced(content, edit)
         } else {
             ui.spaced(content, ui.text("با لمس دسته، ثبت می‌شود.", 12f, R.color.muted).apply { gravity = Gravity.CENTER })
@@ -311,7 +316,7 @@ class MainActivity : Activity() {
     /** نزدیک‌ترین قسط پرداخت‌نشده این ماه */
     private fun nextPlan() {
         val today = jalaliOf(today())
-        val plan = store.installments().filter { !paidThrough(it, today) }.minByOrNull { it.day } ?: return
+        val plan = store.installments().filter { !it.finished && !paidThrough(it, today) }.minByOrNull { it.day } ?: return
         val card = card()
         val status = when {
             today.day > plan.day -> "سررسید گذشته"
@@ -433,7 +438,7 @@ class MainActivity : Activity() {
         store.put(entry)
         resetForm()
         SpendWidget.refresh(this)
-        screen = if (old != null) REPORT else ENTRY
+        screen = if (old != null) editFrom else ENTRY
         render()
         val sign = if (entry.income) "＋" else "−"
         offerUndo(finalCat + " " + sign + money(amount) + " ثبت شد") {
@@ -446,11 +451,12 @@ class MainActivity : Activity() {
         store.remove(old.id)
         resetForm()
         SpendWidget.refresh(this)
-        go(REPORT)
+        go(editFrom)
         offerUndo("حذف شد") { store.put(old) }
     }
 
     private fun edit(e: Entry) {
+        editFrom = screen
         editing = e.id; income = e.income; cat = e.cat
         amountText = toThousands(e.amount); titleText = if (e.title == e.cat) "" else e.title
         date = e.date; time = e.time; customWhen = true; details = true; allCats = false
@@ -480,12 +486,36 @@ class MainActivity : Activity() {
 
     private fun pickDate() {
         if (!customWhen) { date = today(); time = nowTime() }
-        val (y, m, d) = date.split("-").map { it.toInt() }
-        DatePickerDialog(this, { _, year, month, day ->
-            date = isoOf(year, month + 1, day)
-            customWhen = true
-            render()
-        }, y, m - 1, d).show()
+        val selected = jalaliOf(date)
+        val now = jalaliOf(today())
+        fun wheel(from: Int, to: Int, current: Int, label: (Int) -> String) = NumberPicker(this).apply {
+            minValue = from
+            maxValue = to
+            displayedValues = Array(to - from + 1) { label(from + it) }
+            value = current.coerceIn(from, to)
+            descendantFocusability = NumberPicker.FOCUS_BLOCK_DESCENDANTS
+        }
+        val day = wheel(1, 31, selected.day) { faDigits("$it") }
+        val month = wheel(1, 12, selected.month) { monthName(it) }
+        val year = wheel(minOf(selected.year, now.year - 2), now.year, selected.year) { faDigits("$it") }
+        val row = ui.row().apply {
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER
+        }
+        for (p in listOf(day, month, year)) row.addView(p, LinearLayout.LayoutParams(0, WRAP, 1f))
+        AlertDialog.Builder(this).setTitle("انتخاب تاریخ").setView(row)
+            .setPositiveButton("تأیید") { _, _ ->
+                // روز نامعتبر یا تاریخ آینده پیدا نمی‌شود
+                val iso = fromJalali(year.value, month.value, day.value, today())
+                if (iso == null) {
+                    toast("این تاریخ معتبر نیست یا هنوز نرسیده.")
+                } else {
+                    date = iso
+                    customWhen = true
+                    render()
+                }
+            }
+            .setNegativeButton("انصراف", null).show()
     }
 
     private fun pickTime() {
@@ -600,11 +630,12 @@ class MainActivity : Activity() {
         if (plans.isEmpty()) ui.spaced(content, ui.text(
             "قسط موتور، اسنپ‌پی یا دیجی‌پی را اضافه کن تا روز قبل و روز سررسید یادآوری شود.", 14f, R.color.muted))
         for (p in plans) {
-            val paid = paidThrough(p, today)
-            val early = earlyDue(p, today, (1..4).map { jalaliOf(today(it)) })
+            val paid = p.finished || paidThrough(p, today)
+            val early = if (p.finished) null else earlyDue(p, today, (1..4).map { jalaliOf(today(it)) })
             val card = card()
             card.addView(ui.text(p.name + " · " + money(p.amount) + " تومان", 16f, isBold = true))
             val status = when {
+                p.finished -> "همه اقساط تمام شد"
                 paid -> "این ماه پرداخت شد"
                 today.day > p.day -> "سررسید گذشته"
                 today.day == p.day -> "امروز سررسید است"
@@ -612,6 +643,8 @@ class MainActivity : Activity() {
             }
             card.addView(ui.text("روز " + faDigits("${p.day}") + " هر ماه · " + status, 13f,
                 if (!paid && today.day >= p.day) R.color.expense else R.color.muted))
+            if (p.total > 0) card.addView(ui.text(faDigits("${p.done}") + " از " + faDigits("${p.total}") +
+                " قسط · مانده " + money(p.amount * maxOf(0, p.total - p.done)) + " تومان", 13f, R.color.muted))
             val actions = ui.row()
             if (!paid) actions.addView(ui.button("پرداخت شد", R.color.accent, R.color.on_accent) {
                 if (early == null) pay(p, today) else chooseMonth(p, today, early)
@@ -634,7 +667,7 @@ class MainActivity : Activity() {
     private fun pay(p: Installment, month: Jalali) {
         val entry = Entry(UUID.randomUUID().toString(), p.amount, p.name, p.cat, false, today(), nowTime())
         store.put(entry)
-        store.putInstallment(p.copy(paid = monthKey(month)))
+        store.putInstallment(p.copy(paid = monthKey(month), done = p.done + 1))
         SpendWidget.refresh(this)
         render()
         offerUndo("پرداخت قسط به خرج‌ها اضافه شد") {
@@ -653,6 +686,10 @@ class MainActivity : Activity() {
         amount.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
         val day = ui.input("روز سررسید در ماه شمسی (۱ تا ۳۱)", old?.day?.toString() ?: "") {}
         day.inputType = InputType.TYPE_CLASS_NUMBER
+        val total = ui.input("تعداد کل اقساط (خالی = بدون پایان)", old?.total?.takeIf { it > 0 }?.toString() ?: "") {}
+        total.inputType = InputType.TYPE_CLASS_NUMBER
+        val done = ui.input("چند قسط تا حالا داده‌ای؟", old?.done?.takeIf { it > 0 }?.toString() ?: "") {}
+        done.inputType = InputType.TYPE_CLASS_NUMBER
         var chosen = old?.cat ?: "قسط موتور"
         lateinit var pick: TextView
         pick = ui.button("دسته: $chosen") {
@@ -661,7 +698,7 @@ class MainActivity : Activity() {
                 pick.text = "دسته: $chosen"
             }.show()
         }
-        for (v in listOf<View>(name, amount, day, pick)) ui.spaced(box, v)
+        for (v in listOf<View>(name, amount, day, total, done, pick)) ui.spaced(box, v)
         val builder = AlertDialog.Builder(this).setTitle(if (old == null) "قسط جدید" else "ویرایش قسط")
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("ذخیره") { _, _ ->
@@ -671,7 +708,9 @@ class MainActivity : Activity() {
                     toast("نام، مبلغ و روز را درست وارد کن.")
                 } else {
                     store.putInstallment(Installment(old?.id ?: UUID.randomUUID().toString(),
-                        name.text.toString().trim(), money, due, chosen, old?.paid ?: ""))
+                        name.text.toString().trim(), money, due, chosen, old?.paid ?: "",
+                        latinDigits(total.text.toString()).toIntOrNull() ?: 0,
+                        latinDigits(done.text.toString()).toIntOrNull() ?: 0))
                     askNotifications()
                     render()
                 }
@@ -701,6 +740,20 @@ class MainActivity : Activity() {
         ui.spaced(content, ui.button("بازیابی از فایل") { openBackup() })
         ui.spaced(content, ui.button("کپی متن پشتیبان") { copyBackup() })
         ui.spaced(content, ui.button("بازیابی از متن") { restoreDialog() })
+        ui.spaced(content, ui.text(AutoBackup.status(this), 13f, R.color.muted), 12, 2)
+        ui.spaced(content, ui.button(if (AutoBackup.enabled(this)) "خاموش کردن پشتیبان خودکار"
+            else "پشتیبان خودکار هفتگی: انتخاب پوشه") {
+            if (AutoBackup.enabled(this)) {
+                AutoBackup.disable(this)
+                render()
+            } else {
+                try {
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQUEST_FOLDER)
+                } catch (e: ActivityNotFoundException) {
+                    toast("انتخاب پوشه روی این گوشی ممکن نیست.")
+                }
+            }
+        })
         ui.spaced(content, ui.button("خروجی اکسل (CSV)") { createDocument(REQUEST_CSV, "text/csv", "kharj.csv") })
         ui.spaced(content, ui.text("اطلاعات فقط روی همین گوشی است و با حذف برنامه پاک می‌شود.", 13f, R.color.muted))
         ui.spaced(content, ui.text("طراحی توسط امیرمحمد مردانی", 14f, R.color.fg, true)
@@ -774,6 +827,12 @@ class MainActivity : Activity() {
             return
         }
         val uri = data.data ?: return
+        if (requestCode == REQUEST_FOLDER) {
+            val ok = AutoBackup.enable(this, uri)
+            render()
+            toast(if (ok) "پشتیبان ذخیره شد و هر هفته تازه می‌شود." else "در این پوشه ذخیره نشد.")
+            return
+        }
         try {
             if (requestCode == REQUEST_OPEN_BACKUP) {
                 val text = contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
