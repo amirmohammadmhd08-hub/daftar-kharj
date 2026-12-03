@@ -20,9 +20,52 @@ class Store(context: Context) {
 
     fun backup(): String = encode(load())
 
+    /** پشتیبان کامل برای فایل: ثبت‌ها و قسط‌ها */
+    fun fullBackup(): String = JSONObject()
+        .put("entries", JSONArray(encode(load())))
+        .put("installments", JSONArray(encodeInstallments(installments())))
+        .toString()
+
+    fun installments(): List<Installment> = try {
+        decodeInstallments(prefs.getString("installments", "[]") ?: "[]")
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    fun putInstallment(item: Installment) = saveInstallments(installments().filter { it.id != item.id } + item)
+
+    fun removeInstallment(id: String) = saveInstallments(installments().filter { it.id != id })
+
+    private fun saveInstallments(list: List<Installment>) {
+        prefs.edit().putString("installments", encodeInstallments(list)).apply()
+    }
+
+    private fun encodeInstallments(list: List<Installment>): String {
+        val array = JSONArray()
+        for (i in list) array.put(JSONObject().put("id", i.id).put("name", i.name).put("amount", i.amount)
+            .put("day", i.day).put("cat", i.cat).put("paid", i.paid))
+        return array.toString()
+    }
+
+    private fun decodeInstallments(text: String): List<Installment> {
+        val array = JSONArray(text)
+        return (0 until array.length()).mapNotNull { n ->
+            val o = array.getJSONObject(n)
+            Installment(o.optString("id"), o.optString("name"), o.optLong("amount"), o.optInt("day"),
+                o.optString("cat"), o.optString("paid"))
+                .takeIf { it.id.isNotEmpty() && it.amount > 0 && it.day in 1..31 }
+        }
+    }
+
     /** تعداد موارد بازیابی‌شده؛ متن خراب خطا می‌دهد */
     fun restore(text: String): Int {
-        val incoming = decode(text)
+        // هم متن پشتیبان قدیمی (آرایه) و هم فایل کامل (شیء) پذیرفته می‌شود
+        val trimmed = text.trim().removePrefix("\uFEFF")
+        val full = if (trimmed.startsWith("{")) JSONObject(trimmed) else null
+        val incoming = decode(full?.getJSONArray("entries")?.toString() ?: trimmed)
+        full?.optJSONArray("installments")?.let { array ->
+            for (item in decodeInstallments(array.toString())) putInstallment(item)
+        }
         val ids = incoming.map { it.id }.toSet()
         save(load().filter { it.id !in ids } + incoming)
         return incoming.size

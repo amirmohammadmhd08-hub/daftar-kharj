@@ -189,3 +189,36 @@ fun guessCategory(title: String, income: Boolean): String {
         else -> "سایر"
     }
 }
+
+// ---------- ماه، مرتب‌سازی دسته‌ها و قسط ----------
+data class Installment(
+    val id: String,
+    val name: String,
+    val amount: Long,
+    val day: Int,          // روز ماه شمسی ۱ تا ۳۱
+    val cat: String,
+    val paid: String = ""  // آخرین ماه پرداخت‌شده «سال/ماه»
+)
+
+fun monthName(month: Int) = MONTHS[month - 1]
+
+fun monthKey(j: Jalali) = "${j.year}/${j.month}"
+
+/** جابه‌جایی ماه شمسی به عقب یا جلو */
+fun shiftMonth(year: Int, month: Int, delta: Int): Pair<Int, Int> {
+    val total = year * 12 + (month - 1) + delta
+    return total / 12 to total % 12 + 1
+}
+
+/** دسته‌ها بر اساس بیشترین استفاده؛ در تساوی ترتیب اصلی حفظ می‌شود */
+fun orderedCats(all: List<String>, used: List<String>): List<String> {
+    val count = used.groupingBy { it }.eachCount()
+    return all.sortedByDescending { count[it] ?: 0 }
+}
+
+/** آیا سررسید قسط در این تاریخ است؟ روز ۳۱ در ماه کوتاه، روز آخر حساب می‌شود */
+fun fallsOn(day: Int, date: Jalali, next: Jalali) = date.day == day || (day > date.day && next.day == 1)
+
+fun needsReminder(i: Installment, today: Jalali, tomorrow: Jalali, afterTomorrow: Jalali): Boolean =
+    (fallsOn(i.day, today, tomorrow) && i.paid != monthKey(today)) ||
+        (fallsOn(i.day, tomorrow, afterTomorrow) && i.paid != monthKey(tomorrow))

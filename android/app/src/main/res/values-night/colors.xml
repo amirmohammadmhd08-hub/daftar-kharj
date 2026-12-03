@@ -5,7 +5,7 @@
     <color name="fg">#E5F0ED</color>
     <color name="muted">#91A6A0</color>
     <color name="accent">#4FC7AC</color>
-    <color name="on_accent">#05201A</color>
-    <color name="hero">#123F37</color>
-    <color name="on_hero">#EAFAF6</color>
+    <color name="on_accent">#0C1312</color>
+    <color name="expense">#F0937C</color>
+    <color name="income">#81C784</color>
 </resources>
