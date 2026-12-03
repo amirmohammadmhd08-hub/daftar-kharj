@@ -107,6 +107,7 @@ class MainActivity : Activity() {
         val items = store.load().sortedByDescending { it.date + it.time }
         header(items)
         if (report) reportScreen(items) else formScreen(items)
+        add(label("طراحی توسط امیرمحمد مردانی", 12f, R.color.muted).apply { gravity = Gravity.CENTER })
         if (keepScroll) scroll.post { scroll.scrollTo(0, y) }
     }
 
