@@ -37,6 +37,8 @@ def expect(label, step):
         failures.append(step + ": expected " + label)
 
 def shot(name):
+    seen = [n.get("text") or n.get("content-desc") for n in nodes()]
+    print("SCREEN", name, "|", " ¦ ".join(t for t in seen if t), flush=True)
     open(f"shots/{name}.png", "wb").write(adb("exec-out", "screencap", "-p"))
 
 def type_amount(value):
