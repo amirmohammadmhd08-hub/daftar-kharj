@@ -54,6 +54,12 @@ def diag(tag):
 def start():
     adb("shell", "am", "start", "-n", PKG + "/.MainActivity")
     time.sleep(6)
+    # تا پنجره اپ فوکوس سیستم را نگرفته، کلیدها گم می‌شوند
+    for _ in range(15):
+        if PKG.encode() in adb("shell", "dumpsys window | grep mCurrentFocus"):
+            break
+        time.sleep(1)
+    time.sleep(2)
 
 subprocess.run(["mkdir", "-p", "shots"])
 adb("logcat", "-c")
