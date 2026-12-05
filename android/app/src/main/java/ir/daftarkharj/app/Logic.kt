@@ -142,6 +142,7 @@ fun parseSpoken(text: String): Parsed? {
 
 /** مبلغ پیامک بانک ریال فرض می‌شود، مگر نوشته باشد تومان */
 fun parseSms(raw: String, today: String): Parsed? {
+    parseBank(raw, today)?.let { return it }
     val t = normalize(raw)
     if (!Regex("برداشت|خرید|مبلغ|انتقال|مانده|حساب|کارت|واریز").containsMatchIn(t) ||
         !Regex("\\d{4}").containsMatchIn(t)) return null
@@ -406,3 +407,78 @@ fun transfer(from: Account, to: Account, amount: Long): List<Account> =
     listOf(from.copy(opening = from.opening - amount), to.copy(opening = to.opening + amount))
 
 fun signedMoney(value: Long): String = if (value < 0) "−" + money(-value) else money(value)
+
+// ---------- پیامک تراکنش بانک ----------
+/**
+ * فقط پیامکی که هم مبلغ تراکنش و هم «مانده/موجودی» دارد.
+ * پیامک رمز و کد تأیید هرگز خوانده نمی‌شود.
+ */
+fun parseBank(raw: String, today: String): Parsed? {
+    val t = normalize(raw.replace(Regex("[\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]"), ""))
+        .replace('٬', ',').replace('−', '-').replace("\r", "")
+    if (Regex("رمز|کد ?تا[یأ]ید|کد ?فعال|کلمه ?عبور|OTP", RegexOption.IGNORE_CASE).containsMatchIn(t)) return null
+    val balance = Regex("(?:مانده|موجودی)(?:[ \t]*(?:کارت|حساب|فعلی))?\\s*:?\\s*[+-]?[ \t]*\\d[\\d,]*" +
+        "[ \t]*[+-]?[ \t]*(?:ریال|تومان)?")
+    if (!balance.containsMatchIn(t)) return null
+    val body = balance.replace(t, " ")
+
+    // عددی که جزئی از شماره حساب، تاریخ یا ساعت نباشد
+    val number = "(?<![\\d.,/:])(\\d[\\d,]{2,})(?![\\d,./:])"
+    var digits = ""
+    var sign = ""
+    var unit = ""
+    val signed = Regex("(?m)^[ \t]*(?:مبلغ[ \t]*:?[ \t]*)?([+-])?[ \t]*" + number +
+        "[ \t]*(ریال|تومان)?[ \t]*([+-])?[ \t]*$").findAll(body)
+        .firstOrNull { it.groupValues[1].isNotEmpty() || it.groupValues[4].isNotEmpty() }
+    if (signed != null) {
+        digits = signed.groupValues[2]
+        sign = signed.groupValues[1] + signed.groupValues[4]
+        unit = signed.groupValues[3]
+    } else {
+        val word = Regex("(?:برداشت|واریز|خرید|انتقال|کارمزد|مبلغ)(?:[ \t]*(?:مبلغ|پول|وجه))?\\s*:?\\s*([+-])?[ \t]*" +
+            number + "[ \t]*([+-])?[ \t]*(ریال|تومان)?").find(body)
+        if (word != null) {
+            digits = word.groupValues[2]
+            sign = word.groupValues[1] + word.groupValues[3]
+            unit = word.groupValues[4]
+        } else {
+            val priced = Regex(number + "[ \t]*(ریال|تومان)").find(body) ?: return null
+            digits = priced.groupValues[1]
+            unit = priced.groupValues[2]
+        }
+    }
+    val value = digits.replace(",", "").toLongOrNull() ?: return null
+    val amount = if (unit == "تومان") value else Math.round(value / 10.0)
+    if (amount <= 0) return null
+
+    val income = when {
+        sign.startsWith("+") -> true
+        sign.startsWith("-") -> false
+        else -> {
+            val word = Regex("واریز|نشست|برداشت|خرید|پرید|کسر").find(body)?.value ?: return null
+            word == "واریز" || word == "نشست"
+        }
+    }
+
+    val time = Regex("(?<!\\d)([01]?\\d|2[0-3]):([0-5]\\d)").find(t)
+        ?.let { it.groupValues[1].padStart(2, '0') + ":" + it.groupValues[2] }
+    val full = Regex("(?<![\\d./])(1[34]\\d\\d|\\d\\d)([/.])(\\d{1,2})\\2(\\d{1,2})(?![\\d./])").find(t)
+    val date = if (full != null) {
+        val year = full.groupValues[1].toInt()
+        jalaliToIso(if (year < 100) 1400 + year else year, full.groupValues[3].toInt(), full.groupValues[4].toInt())
+    } else {
+        Regex("(?<![\\d./])(\\d{1,2})/(\\d{1,2})(?=[ _\\-]+\\d{1,2}:\\d{2})").find(t)?.let {
+            val year = jalaliOf(today).year
+            val month = it.groupValues[1].toInt()
+            val day = it.groupValues[2].toInt()
+            jalaliToIso(year, month, day)?.takeIf { iso -> iso <= today } ?: jalaliToIso(year - 1, month, day)
+        }
+    }?.takeIf { it <= today }
+
+    val title = when {
+        income -> "واریز بانکی"
+        body.contains("خرید") -> "خرید با کارت"
+        else -> "برداشت بانکی"
+    }
+    return Parsed(amount, title, income, date, time)
+}
