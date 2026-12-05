@@ -79,6 +79,18 @@ reveal("Rent"); tap("Rent"); expect("برگرداندن", "template recorded"); 
 tap("Rent"); expect("امروز یک بار ثبت شده", "template repeat guard"); shot("65-repeat"); tap("انصراف")
 adb("shell", "am", "force-stop", PKG); start()
 
+# مرحله ۷: نمودار چندماهه و PDF
+tap("گزارش"); reveal("نمودار ۶ ماه"); tap("نمودار ۶ ماه"); reveal("خرج ۶ ماه اخیر")
+expect("خرج ۶ ماه اخیر", "trend chart"); scroll(); shot("70-trend")
+reveal("گزارش PDF"); adb("shell", "am", "force-stop", PKG); start(); tap("گزارش"); reveal("گزارش PDF")
+tap("گزارش PDF"); time.sleep(3); shot("71-picker"); tap("SAVE"); time.sleep(4); shot("72-saved")
+expect("فایل PDF ذخیره شد", "pdf saved"); tap("بستن")
+head = adb("shell", "head -c 8 /sdcard/Download/kharj-*.pdf; echo; ls -l /sdcard/Download/")
+print("SCREEN pdf", head.decode("utf-8", "replace").replace("\n", " | "))
+if b"%PDF" not in head:
+    failures.append("pdf file missing")
+adb("shell", "am", "force-stop", PKG); start()
+
 def pin():
     time.sleep(2); enter("1234"); adb("shell", "input", "keyevent", "KEYCODE_ENTER"); time.sleep(4)
 

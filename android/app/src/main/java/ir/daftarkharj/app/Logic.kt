@@ -373,3 +373,17 @@ fun doneThisMonth(items: List<Entry>, t: Template, year: Int, month: Int): Boole
 
 fun doneOn(items: List<Entry>, t: Template, date: String): Boolean =
     items.any { !it.income && it.date == date && it.cat == t.cat && it.title == t.name }
+
+// ---------- روند چند ماه ----------
+data class MonthTotal(val year: Int, val month: Int, val spent: Long, val got: Long)
+
+/** جمع خرج و دریافتی چند ماه پشت سر هم که به ماه داده‌شده ختم می‌شوند؛ قدیمی‌تر اول */
+fun monthTotals(items: List<Entry>, year: Int, month: Int, count: Int = 6): List<MonthTotal> {
+    val grouped = items.groupBy { val j = jalaliOf(it.date); j.year to j.month }
+    return (count - 1 downTo 0).map { back ->
+        val key = shiftMonth(year, month, -back)
+        val list = grouped[key.first to key.second].orEmpty()
+        MonthTotal(key.first, key.second, list.filter { !it.income }.sumOf { it.amount },
+            list.filter { it.income }.sumOf { it.amount })
+    }
+}

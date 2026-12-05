@@ -34,6 +34,7 @@ private const val REQUEST_SAVE_BACKUP = 3
 private const val REQUEST_OPEN_BACKUP = 4
 private const val REQUEST_NOTIFY = 5
 private const val REQUEST_FOLDER = 6
+private const val REQUEST_PDF = 8
 
 private const val ENTRY = 0
 private const val REPORT = 1
@@ -69,6 +70,7 @@ class MainActivity : Activity() {
 
     // گزارش
     private var monthOffset = 0
+    private var trendOpen = false
     private var query = ""
 
     private val dialogs = mutableListOf<android.app.Dialog>()
@@ -99,6 +101,8 @@ class MainActivity : Activity() {
             details = it.getBoolean("details")
             allCats = it.getBoolean("all")
             duesTab = it.getBoolean("dues")
+            monthOffset = it.getInt("month")
+            trendOpen = it.getBoolean("trend")
         }
         buildShell()
         if (savedInstanceState == null) handleIntent(intent) else render()
@@ -171,6 +175,8 @@ class MainActivity : Activity() {
         outState.putBoolean("details", details)
         outState.putBoolean("all", allCats)
         outState.putBoolean("dues", duesTab)
+        outState.putInt("month", monthOffset)
+        outState.putBoolean("trend", trendOpen)
     }
 
     @Deprecated("Deprecated in Java")
@@ -808,10 +814,60 @@ class MainActivity : Activity() {
             ui.spaced(content, chart)
         }
 
+        val extras = ui.row()
+        extras.addView(ui.button(if (trendOpen) "بستن نمودار" else "نمودار ۶ ماه") {
+            trendOpen = !trendOpen
+            render()
+        }, ui.weighted())
+        extras.addView(ui.button("گزارش PDF") {
+            createDocument(REQUEST_PDF, "application/pdf", "kharj-%d-%02d.pdf".format(java.util.Locale.US, year, month))
+        }, ui.weighted())
+        ui.spaced(content, extras, 0, 0)
+        if (trendOpen) trendChart(year, month)
+
         val results = ui.column()
         ui.spaced(content, ui.input("جستجو در همه ماه‌ها (توضیح یا دسته)", query) { query = it; list(results, items) })
         ui.spaced(content, results)
         list(results, items)
+    }
+
+    private fun trendChart(year: Int, month: Int) {
+        val months = monthTotals(store.load(), year, month)
+        val max = months.maxOf { it.spent }
+        val card = card()
+        card.addView(ui.text("خرج ۶ ماه اخیر", 15f, isBold = true))
+        if (max == 0L) card.addView(ui.text("در این شش ماه خرجی ثبت نشده.", 13f, R.color.muted))
+        else for (m in months) {
+            card.addView(ui.text(monthName(m.month) + " " + faDigits("${m.year}") + " · " + money(m.spent), 13f))
+            card.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                progress = (m.spent * 100 / max).toInt()
+            })
+        }
+        ui.spaced(content, card)
+    }
+
+    private fun savePdf(uri: android.net.Uri) {
+        try {
+            val now = jalaliOf(today())
+            val (year, month) = shiftMonth(now.year, now.month, monthOffset)
+            val stream = contentResolver.openOutputStream(uri) ?: return toast("ذخیره نشد.")
+            stream.use { PdfReport.write(this, it, store.load(), year, month) }
+        } catch (e: Exception) {
+            return toast("ساخت PDF ممکن نشد.")
+        }
+        AlertDialog.Builder(this).setTitle("فایل PDF ذخیره شد")
+            .setPositiveButton("ارسال") { _, _ ->
+                val send = Intent(Intent.ACTION_SEND).setType("application/pdf")
+                    .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                send.clipData = ClipData.newRawUri("", uri)
+                try {
+                    startActivity(Intent.createChooser(send, "ارسال گزارش")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                } catch (e: Exception) {
+                    toast("برنامه‌ای برای ارسال پیدا نشد.")
+                }
+            }
+            .setNegativeButton("بستن", null).show().keep()
     }
 
     private fun comparison(year: Int, month: Int, upToDay: Int?) {
@@ -1410,6 +1466,7 @@ class MainActivity : Activity() {
             toast(if (ok) "پشتیبان ذخیره شد و هر هفته تازه می‌شود." else "در این پوشه ذخیره نشد.")
             return
         }
+        if (requestCode == REQUEST_PDF) return savePdf(uri)
         try {
             if (requestCode == REQUEST_OPEN_BACKUP) {
                 val text = contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
