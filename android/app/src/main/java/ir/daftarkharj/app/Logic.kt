@@ -288,3 +288,51 @@ fun searchEntries(items: List<Entry>, query: String): List<Entry> {
     return items.filter { plain(it.title).contains(q) || plain(it.cat).contains(q) }
         .sortedByDescending { it.date + it.time }
 }
+
+// ---------- طلب، بدهی و چک ----------
+data class Due(
+    val id: String,
+    val name: String,          // طرف حساب
+    val amount: Long,          // مانده به تومان (برای تسویه‌شده: مبلغ تسویه)
+    val owe: Boolean,          // true: من بدهکارم، false: طلب دارم
+    val cheque: Boolean = false,
+    val date: String = "",     // سررسید میلادی، یا خالی
+    val note: String = "",
+    val done: Boolean = false
+) {
+    val label get() = if (cheque) (if (owe) "چک من به " else "چک دریافتی از ") + name
+        else (if (owe) "بدهی به " else "طلب از ") + name
+}
+
+/** تسویه همه یا بخشی از مانده. خروجی: موارد تازه‌ای که باید ذخیره شوند */
+fun settle(due: Due, paid: Long, partId: String): List<Due> =
+    if (paid >= due.amount) listOf(due.copy(done = true))
+    else listOf(due.copy(amount = due.amount - paid), due.copy(id = partId, amount = paid, done = true))
+
+/** باز و دارای تاریخ، سررسید امروز یا فردا */
+fun dueSoon(list: List<Due>, today: String, tomorrow: String): List<Due> =
+    list.filter { !it.done && (it.date == today || it.date == tomorrow) }
+
+/** موارد باز: تاریخ‌دارها به ترتیب سررسید، بعد بی‌تاریخ‌ها */
+fun openDues(list: List<Due>): List<Due> =
+    list.filter { !it.done }.sortedBy { it.date.ifEmpty { "9999" } }
+
+/** تاریخ میلادیِ سال/ماه/روز شمسی (گذشته یا آینده)؛ تاریخ ناموجود: null */
+fun jalaliToIso(year: Int, month: Int, day: Int): String? {
+    var y = year + 621
+    var m = 3
+    var d = 1
+    repeat(430) {
+        val j = toJalali(y, m, d)
+        if (j.year == year && j.month == month && j.day == day)
+            return "%04d-%02d-%02d".format(java.util.Locale.US, y, m, d)
+        val leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
+        d++
+        if (d > intArrayOf(31, if (leap) 29 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[m - 1]) {
+            d = 1
+            m++
+            if (m > 12) { m = 1; y++ }
+        }
+    }
+    return null
+}

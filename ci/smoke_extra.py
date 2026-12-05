@@ -44,6 +44,16 @@ expect("جزئیات", "home after intro")
 if find("طراحی توسط"):
     failures.append("intro did not close")
 
+# مرحله ۵: طلب، بدهی و چک
+tap("قسط‌ها"); tap("طلب و بدهی و چک"); tap("＋ مورد جدید"); tap_field(); enter("Ali")
+adb("shell", "input", "keyevent", "KEYCODE_TAB"); time.sleep(1); enter("200"); shot("50-due-dialog")
+tap("تاریخ سررسید"); tap("تأیید"); tap("ذخیره")
+expect("بدهی به Ali", "due saved"); expect("امروز سررسید است", "due today"); shot("51-dues"); tap("بازگشت")
+find("سررسید: بدهی") or scroll(); expect("سررسید: بدهی به Ali", "home due card"); shot("52-home-due")
+tap("قسط‌ها"); tap("طلب و بدهی و چک"); tap("تسویه شد"); shot("53-settle"); tap("تأیید تسویه")
+expect("تسویه‌شده‌های اخیر", "settled"); shot("54-settled"); tap("بازگشت")
+find("بدهی به Ali") or scroll(); expect("بدهی به Ali", "settled entry recorded"); shot("55-entry")
+
 def pin():
     time.sleep(2); enter("1234"); adb("shell", "input", "keyevent", "KEYCODE_ENTER"); time.sleep(4)
 

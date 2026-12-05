@@ -63,6 +63,8 @@ class MainActivity : Activity() {
     private var allCats = false
     private var amountField: EditText? = null
 
+    private var duesTab = false   // در صفحه سررسیدها: طلب و بدهی و چک
+
     // گزارش
     private var monthOffset = 0
     private var query = ""
@@ -92,6 +94,7 @@ class MainActivity : Activity() {
             customWhen = it.getBoolean("custom")
             details = it.getBoolean("details")
             allCats = it.getBoolean("all")
+            duesTab = it.getBoolean("dues")
         }
         buildShell()
         if (savedInstanceState == null) handleIntent(intent) else render()
@@ -163,6 +166,7 @@ class MainActivity : Activity() {
         outState.putBoolean("custom", customWhen)
         outState.putBoolean("details", details)
         outState.putBoolean("all", allCats)
+        outState.putBoolean("dues", duesTab)
     }
 
     @Deprecated("Deprecated in Java")
@@ -180,7 +184,9 @@ class MainActivity : Activity() {
     /** پیامکی که با Share فرستاده شده */
     private fun handleIntent(intent: Intent?) {
         val shared = if (intent?.action == Intent.ACTION_SEND) intent.getStringExtra(Intent.EXTRA_TEXT) else null
-        screen = if (intent?.getStringExtra("open") == "plans") PLANS else ENTRY
+        val open = intent?.getStringExtra("open")
+        screen = if (open == "plans" || open == "dues") PLANS else ENTRY
+        if (screen == PLANS) duesTab = open == "dues"
         if (shared != null) {
             resetForm()
             render()
@@ -394,6 +400,7 @@ class MainActivity : Activity() {
         } else {
             ui.spaced(content, ui.text("با لمس دسته، ثبت می‌شود.", 12f, R.color.muted).apply { gravity = Gravity.CENTER })
             nextPlan()
+            nextDue()
             recent(items)
             monthTop(inMonth)
         }
@@ -431,8 +438,28 @@ class MainActivity : Activity() {
         card.addView(ui.text("قسط بعدی: " + plan.name, 15f, isBold = true))
         card.addView(ui.text(money(plan.amount) + " تومان · " + status, 13f,
             if (today.day >= plan.day) R.color.expense else R.color.muted))
-        card.setOnClickListener { go(PLANS) }
+        card.setOnClickListener { duesTab = false; go(PLANS) }
         ui.spaced(content, card, 10, 4)
+    }
+
+    /** نزدیک‌ترین چک یا بدهی که تا هفت روز دیگر سررسید دارد یا گذشته */
+    private fun nextDue() {
+        val limit = today(7)
+        val due = openDues(store.dues()).firstOrNull { it.date.isNotEmpty() && it.date <= limit } ?: return
+        val card = card()
+        card.addView(ui.text("سررسید: " + due.label, 15f, isBold = true))
+        card.addView(ui.text(money(due.amount) + " تومان · " + dueStatus(due), 13f,
+            if (due.date <= today()) R.color.expense else R.color.muted))
+        card.setOnClickListener { duesTab = true; go(PLANS) }
+        ui.spaced(content, card, 4, 4)
+    }
+
+    private fun dueStatus(due: Due): String = when {
+        due.date.isEmpty() -> "بدون تاریخ"
+        due.date < today() -> "سررسید گذشته (" + jalaliText(due.date) + ")"
+        due.date == today() -> "امروز سررسید است"
+        due.date == today(1) -> "فردا سررسید است"
+        else -> "سررسید " + jalaliText(due.date)
     }
 
     private fun recent(items: List<Entry>) {
@@ -595,8 +622,23 @@ class MainActivity : Activity() {
 
     private fun pickDate() {
         if (!customWhen) { date = today(); time = nowTime() }
-        val selected = jalaliOf(date)
         val now = jalaliOf(today())
+        val selected = jalaliOf(date)
+        jalaliPicker(selected, minOf(selected.year, now.year - 2)..now.year, null) { y, m, d ->
+            // روز نامعتبر یا تاریخ آینده پیدا نمی‌شود
+            val iso = jalaliToIso(y, m, d)?.takeIf { it <= today() }
+            if (iso == null) {
+                toast("این تاریخ معتبر نیست یا هنوز نرسیده.")
+            } else {
+                date = iso
+                customWhen = true
+                render()
+            }
+        }
+    }
+
+    private fun jalaliPicker(selected: Jalali, years: IntRange, onClear: (() -> Unit)?,
+                             onPick: (Int, Int, Int) -> Unit) {
         fun wheel(from: Int, to: Int, current: Int, label: (Int) -> String) = NumberPicker(this).apply {
             minValue = from
             maxValue = to
@@ -606,25 +648,17 @@ class MainActivity : Activity() {
         }
         val day = wheel(1, 31, selected.day) { faDigits("$it") }
         val month = wheel(1, 12, selected.month) { monthName(it) }
-        val year = wheel(minOf(selected.year, now.year - 2), now.year, selected.year) { faDigits("$it") }
+        val year = wheel(years.first, years.last, selected.year) { faDigits("$it") }
         val row = ui.row().apply {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             gravity = Gravity.CENTER
         }
         for (p in listOf(day, month, year)) row.addView(p, LinearLayout.LayoutParams(0, WRAP, 1f))
-        AlertDialog.Builder(this).setTitle("انتخاب تاریخ").setView(row)
-            .setPositiveButton("تأیید") { _, _ ->
-                // روز نامعتبر یا تاریخ آینده پیدا نمی‌شود
-                val iso = fromJalali(year.value, month.value, day.value, today())
-                if (iso == null) {
-                    toast("این تاریخ معتبر نیست یا هنوز نرسیده.")
-                } else {
-                    date = iso
-                    customWhen = true
-                    render()
-                }
-            }
-            .setNegativeButton("انصراف", null).show().keep()
+        val builder = AlertDialog.Builder(this).setTitle("انتخاب تاریخ").setView(row)
+            .setPositiveButton("تأیید") { _, _ -> onPick(year.value, month.value, day.value) }
+            .setNegativeButton("انصراف", null)
+        if (onClear != null) builder.setNeutralButton("بدون تاریخ") { _, _ -> onClear() }
+        builder.show().keep()
     }
 
     private fun pickTime() {
@@ -768,7 +802,18 @@ class MainActivity : Activity() {
 
     // ---------- قسط‌ها ----------
     private fun plansScreen() {
-        title("قسط‌ها")
+        title("سررسیدها")
+        val tabs = ui.row()
+        for ((label, dues) in listOf("قسط‌ها" to false, "طلب و بدهی و چک" to true)) {
+            val on = duesTab == dues
+            tabs.addView(ui.button(label, if (on) R.color.accent else R.color.soft,
+                if (on) R.color.on_accent else R.color.fg) { duesTab = dues; render() }, ui.weighted())
+        }
+        ui.spaced(content, tabs, 2, 6)
+        if (duesTab) {
+            duesList()
+            return
+        }
         val today = jalaliOf(today())
         val plans = store.installments().sortedBy { it.day }
         if (plans.isEmpty()) ui.spaced(content, ui.text(
@@ -873,6 +918,155 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFY)
+        }
+    }
+
+    // ---------- طلب، بدهی و چک ----------
+    private fun duesList() {
+        val all = store.dues()
+        val open = openDues(all)
+        val summary = card()
+        summary.addView(ui.text("باید بدهم: " + money(open.filter { it.owe }.sumOf { it.amount }) + " تومان",
+            15f, R.color.expense, true))
+        summary.addView(ui.text("باید بگیرم: " + money(open.filter { !it.owe }.sumOf { it.amount }) + " تومان",
+            15f, R.color.income, true))
+        ui.spaced(content, summary)
+        ui.spaced(content, ui.button("＋ مورد جدید", R.color.accent, R.color.on_accent) { dueDialog(null) })
+        if (open.isEmpty()) ui.spaced(content, ui.text(
+            "بدهی، طلب یا چک را اضافه کن. برای موارد تاریخ‌دار، روز قبل و روز سررسید یادآوری می‌شود.",
+            14f, R.color.muted))
+        for (due in open) {
+            val card = card()
+            card.addView(ui.text(due.label, 16f, isBold = true))
+            card.addView(ui.text(money(due.amount) + " تومان", 15f, if (due.owe) R.color.expense else R.color.income, true))
+            card.addView(ui.text(dueStatus(due) + if (due.note.isEmpty()) "" else " · " + due.note, 13f,
+                if (due.date.isNotEmpty() && due.date <= today()) R.color.expense else R.color.muted))
+            val actions = ui.row()
+            actions.addView(ui.button(if (due.cheque) "پاس شد" else "تسویه شد", R.color.accent, R.color.on_accent) {
+                settleDialog(due)
+            }, ui.weighted())
+            actions.addView(ui.button("ویرایش") { dueDialog(due) }, ui.weighted())
+            card.addView(actions)
+            ui.spaced(content, card)
+        }
+        val done = all.filter { it.done }.takeLast(10).reversed()
+        if (done.isNotEmpty()) ui.spaced(content, ui.text("تسویه‌شده‌های اخیر (لمس برای ویرایش)", 14f, R.color.muted, true), 12, 4)
+        for (due in done) {
+            val card = card()
+            card.addView(ui.text(due.label + " · " + money(due.amount), 14f, R.color.muted))
+            card.setOnClickListener { dueDialog(due) }
+            ui.spaced(content, card, 2, 2)
+        }
+    }
+
+    /** کادر مبلغ با نمایش تومان زیر آن */
+    private fun moneyBox(box: LinearLayout, value: Long): EditText {
+        val preview = ui.text(if (value > 0) money(value) + " تومان" else "", 13f, R.color.muted)
+        val field = ui.input("مبلغ (سه صفر خودکار)", if (value > 0) toThousands(value) else "") {
+            val n = thousandsToToman(it)
+            preview.text = if (n > 0) money(n) + " تومان" else ""
+        }
+        field.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        ui.spaced(box, field)
+        ui.spaced(box, preview, 0, 0)
+        return field
+    }
+
+    private fun dialogBox() = ui.column().apply {
+        layoutDirection = View.LAYOUT_DIRECTION_RTL
+        setPadding(ui.dp(16), ui.dp(8), ui.dp(16), 0)
+    }
+
+    private fun dueDialog(old: Due?) {
+        var owe = old?.owe ?: true
+        var cheque = old?.cheque ?: false
+        var due = old?.date ?: ""
+        val box = dialogBox()
+        lateinit var side: TextView
+        lateinit var type: TextView
+        lateinit var whenButton: TextView
+        fun labels() {
+            side.text = if (owe) "من باید بدهم (لمس = تغییر)" else "من باید بگیرم (لمس = تغییر)"
+            type.text = if (cheque) "نوع: چک (لمس = تغییر)" else "نوع: حساب دستی (لمس = تغییر)"
+            whenButton.text = "تاریخ سررسید: " + if (due.isEmpty()) "ندارد" else jalaliText(due)
+        }
+        side = ui.button("") { owe = !owe; labels() }
+        type = ui.button("") { cheque = !cheque; labels() }
+        whenButton = ui.button("") {
+            val now = jalaliOf(today())
+            val selected = jalaliOf(due.ifEmpty { today() })
+            jalaliPicker(selected, minOf(selected.year, now.year - 1)..maxOf(selected.year, now.year + 3),
+                { due = ""; labels() }) { y, m, d ->
+                val iso = jalaliToIso(y, m, d)
+                if (iso == null) toast("این تاریخ وجود ندارد.") else { due = iso; labels() }
+            }
+        }
+        labels()
+        ui.spaced(box, side)
+        ui.spaced(box, type)
+        val name = ui.input("نام طرف حساب", old?.name ?: "") {}
+        ui.spaced(box, name)
+        val amount = moneyBox(box, old?.amount ?: 0)
+        ui.spaced(box, whenButton)
+        val note = ui.input("توضیح، مثلاً شماره چک (اختیاری)", old?.note ?: "") {}
+        ui.spaced(box, note)
+        val builder = AlertDialog.Builder(this).setTitle(if (old == null) "مورد جدید" else "ویرایش")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("ذخیره", null)
+            .setNegativeButton("انصراف", null)
+        if (old != null) builder.setNeutralButton("حذف") { _, _ ->
+            store.removeDue(old.id)
+            render()
+            offerUndo("حذف شد") { store.putDues(listOf(old)) }
+        }
+        val dialog = builder.show()
+        dialog.keep()
+        // با ورودی ناقص، پنجره باز می‌ماند تا نوشته‌ها از دست نرود
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val value = thousandsToToman(amount.text.toString())
+            when {
+                name.text.isBlank() || value <= 0 -> toast("نام و مبلغ را وارد کن.")
+                cheque && due.isEmpty() -> toast("برای چک تاریخ سررسید لازم است.")
+                else -> {
+                    store.putDues(listOf(Due(old?.id ?: UUID.randomUUID().toString(), name.text.toString().trim(),
+                        value, owe, cheque, due, note.text.toString().trim(), old?.done ?: false)))
+                    if (due.isNotEmpty()) askNotifications()
+                    dialog.dismiss()
+                    render()
+                }
+            }
+        }
+    }
+
+    private fun settleDialog(due: Due) {
+        val box = dialogBox()
+        ui.spaced(box, ui.text("اگر فقط بخشی تسویه شده، مبلغ را کم کن.", 13f, R.color.muted))
+        val amount = moneyBox(box, due.amount)
+        val record = android.widget.CheckBox(this).apply {
+            text = if (due.owe) "در خرج‌ها هم ثبت شود" else "در دریافتی‌ها هم ثبت شود"
+            isChecked = true
+        }
+        ui.spaced(box, record)
+        AlertDialog.Builder(this).setTitle(due.label).setView(box)
+            .setPositiveButton("تأیید تسویه") { _, _ ->
+                val value = minOf(thousandsToToman(amount.text.toString()), due.amount)
+                if (value <= 0) toast("مبلغ درست نیست.") else finishDue(due, value, record.isChecked)
+            }
+            .setNegativeButton("انصراف", null).show().keep()
+    }
+
+    private fun finishDue(due: Due, value: Long, record: Boolean) {
+        val parts = settle(due, value, UUID.randomUUID().toString())
+        store.putDues(parts)
+        val entry = Entry(UUID.randomUUID().toString(), value, due.label,
+            if (due.owe) "سایر" else "طلب برگشتی", !due.owe, today(), nowTime())
+        if (record) store.put(entry)
+        SpendWidget.refresh(this)
+        render()
+        offerUndo("تسویه ثبت شد") {
+            for (part in parts) if (part.id != due.id) store.removeDue(part.id)
+            store.putDues(listOf(due))
+            if (record) store.remove(entry.id)
         }
     }
 

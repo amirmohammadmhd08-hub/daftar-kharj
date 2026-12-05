@@ -45,6 +45,7 @@ class Store(context: Context) {
     fun fullBackup(): String = JSONObject()
         .put("entries", JSONArray(encode(load())))
         .put("installments", JSONArray(encodeInstallments(installments())))
+        .put("dues", JSONArray(encodeDues(dues())))
         .put("budget", budget())
         .put("catsOut", JSONArray(customCats(false)))
         .put("catsIn", JSONArray(customCats(true)))
@@ -82,6 +83,44 @@ class Store(context: Context) {
         }
     }
 
+    fun dues(): List<Due> = try {
+        decodeDues(prefs.getString("dues", "[]") ?: "[]")
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    fun putDues(items: List<Due>) {
+        val ids = items.map { it.id }.toSet()
+        saveDues(dues().filter { it.id !in ids } + items)
+    }
+
+    fun removeDue(id: String) = saveDues(dues().filter { it.id != id })
+
+    private fun saveDues(list: List<Due>) {
+        rescue("dues") { decodeDues(it).size }
+        prefs.edit().putString("dues", encodeDues(list)).apply()
+    }
+
+    private fun encodeDues(list: List<Due>): String {
+        val array = JSONArray()
+        for (i in list) array.put(JSONObject().put("id", i.id).put("name", i.name).put("amount", i.amount)
+            .put("owe", i.owe).put("cheque", i.cheque).put("date", i.date).put("note", i.note).put("done", i.done))
+        return array.toString()
+    }
+
+    private fun decodeDues(text: String): List<Due> {
+        val array = JSONArray(text)
+        return (0 until array.length()).mapNotNull { n ->
+            val o = array.getJSONObject(n)
+            Due(o.optString("id"), o.optString("name"), o.optLong("amount"), o.optBoolean("owe"),
+                o.optBoolean("cheque"), o.optString("date"), o.optString("note"), o.optBoolean("done"))
+                .takeIf {
+                    it.id.isNotEmpty() && it.amount > 0 &&
+                        (it.date.isEmpty() || it.date.matches(Regex("\\d{4}-\\d{2}-\\d{2}")))
+                }
+        }
+    }
+
     /** تعداد موارد بازیابی‌شده؛ متن خراب خطا می‌دهد */
     fun restore(text: String): Int {
         // هم متن پشتیبان قدیمی (آرایه) و هم فایل کامل (شیء) پذیرفته می‌شود
@@ -100,6 +139,7 @@ class Store(context: Context) {
                 setCustomCats(income, (customCats(income) + names).distinct())
             }
         }
+        full?.optJSONArray("dues")?.let { putDues(decodeDues(it.toString())) }
         val ids = incoming.map { it.id }.toSet()
         save(load().filter { it.id !in ids } + incoming)
         return incoming.size

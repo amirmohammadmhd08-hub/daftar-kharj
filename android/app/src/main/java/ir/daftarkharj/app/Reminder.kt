@@ -23,27 +23,34 @@ class Reminder : BroadcastReceiver() {
         val next = jalaliOf(today(1))
         val after = jalaliOf(today(2))
         val due = Store(context).installments().filter { needsReminder(it, now, next, after) }
-        if (due.isNotEmpty()) notify(context, due)
+        if (due.isNotEmpty()) notify(context, 1, "سررسید قسط", "plans",
+            due.joinToString("، ") { it.name + " " + money(it.amount) })
+        val tomorrowIso = today(1)
+        val others = dueSoon(Store(context).dues(), today(), tomorrowIso)
+        if (others.isNotEmpty()) notify(context, 2, "سررسید چک و بدهی", "dues",
+            others.joinToString("، ") {
+                (if (it.date == tomorrowIso) "فردا: " else "امروز: ") + it.label + " " + money(it.amount)
+            })
         SpendWidget.refresh(context)
     }
 
-    private fun notify(context: Context, due: List<Installment>) {
+    private fun notify(context: Context, id: Int, title: String, open: String, text: String) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val builder = if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
-                NotificationChannel("plans", "یادآوری قسط", NotificationManager.IMPORTANCE_DEFAULT))
+                NotificationChannel("plans", "یادآوری سررسیدها", NotificationManager.IMPORTANCE_DEFAULT))
             Notification.Builder(context, "plans")
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(context)
         }
-        val open = PendingIntent.getActivity(context, 1,
-            Intent(context, MainActivity::class.java).putExtra("open", "plans"),
+        val tap = PendingIntent.getActivity(context, id,
+            Intent(context, MainActivity::class.java).putExtra("open", open),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val text = due.joinToString("، ") { it.name + " " + money(it.amount) }
         try {
-            manager.notify(1, builder.setSmallIcon(R.drawable.ic_calendar).setContentTitle("سررسید قسط")
-                .setContentText(text).setContentIntent(open).setAutoCancel(true).build())
+            manager.notify(id, builder.setSmallIcon(R.drawable.ic_calendar).setContentTitle(title)
+                .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
+                .setContentIntent(tap).setAutoCancel(true).build())
         } catch (e: SecurityException) {
             // کاربر اجازه اعلان نداده است
         }
