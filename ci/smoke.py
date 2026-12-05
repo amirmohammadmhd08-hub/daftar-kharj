@@ -94,9 +94,11 @@ if __import__("os").path.exists(extra):
     exec(open(extra, encoding="utf-8").read())
 
 log = adb("logcat", "-d").decode("utf-8", "replace")
-crash = [l for l in log.splitlines() if "AndroidRuntime" in l]
-if "FATAL EXCEPTION" in log:
-    failures.append("app crashed")
-    print("\n".join(crash[:60]))
+lines = log.splitlines()
+for i, line in enumerate(lines):
+    if "FATAL EXCEPTION" in line:
+        failures.append("app crashed")
+        print("\n".join("SCREEN crash " + l[-250:] for l in lines[i:i + 30]))
+        break
 print("SMOKE RESULT:", "OK" if not failures else failures)
 sys.exit(1 if failures else 0)
