@@ -95,6 +95,7 @@ class MainActivity : Activity() {
         }
         buildShell()
         if (savedInstanceState == null) handleIntent(intent) else render()
+        if (savedInstanceState == null && intent?.action == Intent.ACTION_MAIN) showIntro()
         Reminder.schedule(this)
         AutoBackup.runIfDue(this)
     }
@@ -208,6 +209,33 @@ class MainActivity : Activity() {
         }
         ui.spaced(root, undoBar)
         setContentView(root)
+    }
+
+    /** معرفی کوتاه هنگام باز شدن؛ با لمس رد می‌شود و کیبورد پشتش آماده است */
+    private fun showIntro() {
+        val intro = ui.column().apply {
+            gravity = Gravity.CENTER
+            setBackgroundColor(ui.color(R.color.bg))
+            isClickable = true
+        }
+        val logo = ImageView(this).apply { setImageResource(R.drawable.ic_launcher) }
+        val name = ui.text("دفتر خرج", 28f, R.color.accent, true).apply { gravity = Gravity.CENTER }
+        val credit = ui.text("طراحی توسط امیرمحمد مردانی", 13f, R.color.muted).apply { gravity = Gravity.CENTER }
+        intro.addView(logo, LinearLayout.LayoutParams(ui.dp(112), ui.dp(112)))
+        ui.spaced(intro, name, 16, 4)
+        ui.spaced(intro, credit)
+        addContentView(intro, android.view.ViewGroup.LayoutParams(MATCH, MATCH))
+        logo.scaleX = 0.6f; logo.scaleY = 0.6f; logo.alpha = 0f
+        logo.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(450)
+            .setInterpolator(android.view.animation.OvershootInterpolator()).start()
+        for (view in listOf(name, credit)) {
+            view.alpha = 0f
+            view.animate().alpha(1f).setStartDelay(250).setDuration(350).start()
+        }
+        fun close() = intro.animate().alpha(0f).setDuration(220)
+            .withEndAction { (intro.parent as? android.view.ViewGroup)?.removeView(intro) }.start()
+        intro.setOnClickListener { close() }
+        intro.postDelayed({ close() }, 1300)
     }
 
     private fun render() {
@@ -686,7 +714,7 @@ class MainActivity : Activity() {
         }
 
         val results = ui.column()
-        ui.spaced(content, ui.input("جستجو در توضیح یا دسته", query) { query = it; list(results, items) })
+        ui.spaced(content, ui.input("جستجو در همه ماه‌ها (توضیح یا دسته)", query) { query = it; list(results, items) })
         ui.spaced(content, results)
         list(results, items)
     }
@@ -718,8 +746,16 @@ class MainActivity : Activity() {
     private fun list(box: LinearLayout, items: List<Entry>) {
         box.removeAllViews()
         val q = latinDigits(query.trim())
-        val found = items.filter { q.isEmpty() || latinDigits(it.title).contains(q) || it.cat.contains(q) }
+        // بدون جستجو همان ماه؛ با جستجو همه ماه‌ها
+        val matches = if (q.isEmpty()) items else searchEntries(store.load(), q)
+        if (q.isNotEmpty() && matches.isNotEmpty()) {
+            val spent = matches.filter { !it.income }.sumOf { it.amount }
+            ui.spaced(box, ui.text("در همه ماه‌ها: " + faDigits("${matches.size}") + " مورد · خرج " + money(spent), 13f,
+                R.color.fg, true))
+        }
+        val found = matches.take(200)
         if (found.isEmpty()) box.addView(ui.text("موردی نیست.", 14f, R.color.muted))
+        if (matches.size > found.size) ui.spaced(box, ui.text("فقط ۲۰۰ مورد تازه‌تر دیده می‌شود.", 12f, R.color.muted))
         var day = ""
         for (e in found) {
             if (e.date != day) {
@@ -896,6 +932,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("بودجه ماهانه").setView(box)
             .setPositiveButton("ذخیره") { _, _ ->
                 store.setBudget(thousandsToToman(field.text.toString()))
+                SpendWidget.refresh(this)
                 render()
             }
             .setNegativeButton("انصراف", null).show().keep()

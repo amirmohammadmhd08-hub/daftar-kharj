@@ -27,6 +27,28 @@ expect("Cafe", "custom category list"); shot("32-cats"); tap("بازگشت")
 tap("بیشتر"); find("Cafe") or scroll(); expect("Cafe", "custom category tile"); shot("33-tiles")
 start(); tap("گزارش"); expect("مقایسه با", "comparison"); shot("34-compare"); tap("بازگشت")
 
+# مرحله ۴: جستجوی همه ماه‌ها، میانبر، اینترو
+start(); tap("بیشتر"); find("Cafe") or scroll()
+for n in nodes():
+    if "EditText" in n.get("class", ""):
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+        adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(1)
+        break
+adb("shell", "input", "keyevent", "KEYCODE_MOVE_END"); adb("shell", "input keyevent " + "KEYCODE_DEL " * 8)
+enter("7"); tap("Cafe"); shot("40-saved-cafe")
+tap("گزارش"); tap("ماه قبل"); tap("جستجو در همه"); enter("Cafe"); adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1)
+find("در همه ماه‌ها:") or scroll(); expect("در همه ماه‌ها:", "search all months"); shot("41-search")
+if b"quick" not in adb("shell", "dumpsys shortcut | grep -A3 ir.daftarkharj.app"):
+    failures.append("shortcut not registered")
+# باز شدن مثل لمس آیکون، تا اینترو هم اجرا شود
+adb("shell", "am", "force-stop", PKG)
+adb("shell", "am", "start", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
+    "-n", PKG + "/.MainActivity")
+time.sleep(8); shot("42-after-intro")
+expect("جزئیات", "home after intro")
+if find("طراحی توسط"):
+    failures.append("intro did not close")
+
 def pin():
     time.sleep(2); enter("1234"); adb("shell", "input", "keyevent", "KEYCODE_ENTER"); time.sleep(4)
 

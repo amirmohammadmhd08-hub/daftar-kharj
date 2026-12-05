@@ -280,3 +280,11 @@ fun catChanges(now: List<Entry>, before: List<Entry>, limit: Int = 3): List<Pair
     return (a.keys + b.keys).map { it to (a[it] ?: 0L) - (b[it] ?: 0L) }
         .filter { it.second != 0L }.sortedByDescending { Math.abs(it.second) }.take(limit)
 }
+
+/** جستجو در توضیح و دسته؛ تازه‌ترها اول. ارقام و «ی/ک» عربی یکی حساب می‌شوند */
+fun searchEntries(items: List<Entry>, query: String): List<Entry> {
+    fun plain(s: String) = latinDigits(s).replace('ي', 'ی').replace('ك', 'ک').lowercase()
+    val q = plain(query.trim())
+    return items.filter { plain(it.title).contains(q) || plain(it.cat).contains(q) }
+        .sortedByDescending { it.date + it.time }
+}
