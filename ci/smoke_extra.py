@@ -34,7 +34,12 @@ adb("shell", "locksettings", "set-pin", "1234")
 tap("تنظیمات"); tap("قفل اپ: خاموش"); shot("35-prompt"); pin(); expect("قفل اپ: روشن", "lock enable"); shot("36-lock-on")
 adb("shell", "am", "force-stop", PKG); start(); shot("37-locked")
 expect("دفتر خرج", "lock prompt")
-adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(2); shot("38-cancelled")
+# برگشت اول فقط کیبورد رمز را می‌بندد
+for _ in range(2):
+    adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(2)
+    if find("قفل است"):
+        break
+shot("38-cancelled")
 expect("قفل است", "lock screen"); 
 if find("آخرین ثبت‌ها"):
     failures.append("data visible while locked")
