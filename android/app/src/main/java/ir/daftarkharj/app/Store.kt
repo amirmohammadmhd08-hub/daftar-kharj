@@ -48,6 +48,8 @@ class Store(context: Context) {
         .put("dues", JSONArray(encodeDues(dues())))
         .put("templates", JSONArray(encodeTemplates(templates())))
         .put("catBudgets", encodeBudgets(catBudgets()))
+        .put("accounts", JSONArray(encodeAccounts(accounts())))
+        .put("defaultAccount", defaultAccount())
         .put("budget", budget())
         .put("catsOut", JSONArray(customCats(false)))
         .put("catsIn", JSONArray(customCats(true)))
@@ -177,6 +179,50 @@ class Store(context: Context) {
         }
     }
 
+    fun accounts(): List<Account> = try {
+        decodeAccounts(prefs.getString("accounts", "[]") ?: "[]")
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    /** موارد موجود سر جای خود می‌مانند و تازه‌ها آخر می‌آیند */
+    fun putAccounts(items: List<Account>) {
+        val map = LinkedHashMap<String, Account>()
+        for (a in accounts() + items) map[a.id] = a
+        saveAccounts(map.values.toList())
+    }
+
+    fun removeAccount(id: String) = saveAccounts(accounts().filter { it.id != id })
+
+    private fun saveAccounts(list: List<Account>) {
+        rescue("accounts") { decodeAccounts(it).size }
+        prefs.edit().putString("accounts", encodeAccounts(list)).apply()
+    }
+
+    /** حسابی که ثبت‌های تازه روی آن می‌روند؛ خالی یعنی حسابی ساخته نشده */
+    fun defaultAccount(): String {
+        val list = accounts()
+        val saved = prefs.getString("default_account", "") ?: ""
+        return if (list.any { it.id == saved }) saved else list.firstOrNull()?.id ?: ""
+    }
+
+    fun setDefaultAccount(id: String) = prefs.edit().putString("default_account", id).apply()
+
+    private fun encodeAccounts(list: List<Account>): String {
+        val array = JSONArray()
+        for (a in list) array.put(JSONObject().put("id", a.id).put("name", a.name).put("opening", a.opening))
+        return array.toString()
+    }
+
+    private fun decodeAccounts(text: String): List<Account> {
+        val array = JSONArray(text)
+        return (0 until array.length()).mapNotNull { n ->
+            val o = array.getJSONObject(n)
+            Account(o.optString("id"), o.optString("name"), o.optLong("opening"))
+                .takeIf { it.id.isNotEmpty() && it.name.isNotEmpty() }
+        }
+    }
+
     /** تعداد موارد بازیابی‌شده؛ متن خراب خطا می‌دهد */
     fun restore(text: String): Int {
         // هم متن پشتیبان قدیمی (آرایه) و هم فایل کامل (شیء) پذیرفته می‌شود
@@ -202,6 +248,8 @@ class Store(context: Context) {
         full?.optJSONObject("catBudgets")?.let { o ->
             for (cat in o.keys()) if (o.optLong(cat) > 0) setCatBudget(cat, o.optLong(cat))
         }
+        full?.optJSONArray("accounts")?.let { putAccounts(decodeAccounts(it.toString())) }
+        full?.optString("defaultAccount")?.takeIf { it.isNotEmpty() }?.let { setDefaultAccount(it) }
         val ids = incoming.map { it.id }.toSet()
         save(load().filter { it.id !in ids } + incoming)
         return incoming.size
@@ -238,7 +286,8 @@ class Store(context: Context) {
         val array = JSONArray()
         for (e in list) array.put(JSONObject()
             .put("id", e.id).put("amount", e.amount).put("title", e.title).put("cat", e.cat)
-            .put("kind", if (e.income) "in" else "out").put("date", e.date).put("time", e.time))
+            .put("kind", if (e.income) "in" else "out").put("date", e.date).put("time", e.time)
+            .put("account", e.account))
         return array.toString()
     }
 
@@ -247,7 +296,7 @@ class Store(context: Context) {
         return (0 until array.length()).mapNotNull { i ->
             val o = array.getJSONObject(i)
             val entry = Entry(o.optString("id"), o.optLong("amount"), o.optString("title"), o.optString("cat"),
-                o.optString("kind") == "in", o.optString("date"), o.optString("time"))
+                o.optString("kind") == "in", o.optString("date"), o.optString("time"), o.optString("account"))
             entry.takeIf {
                 it.id.isNotEmpty() && it.amount > 0 &&
                     it.date.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) && it.time.matches(Regex("\\d{2}:\\d{2}"))

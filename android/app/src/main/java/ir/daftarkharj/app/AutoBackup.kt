@@ -39,7 +39,7 @@ object AutoBackup {
     private fun write(context: Context): Boolean {
         val store = Store(context)
         // داده خالی یا خراب نباید پشتیبان سالم قبلی را بازنویسی کند
-        if (store.damaged() || (store.load().isEmpty() && store.installments().isEmpty() && store.dues().isEmpty() && store.templates().isEmpty())) return true
+        if (store.damaged() || (store.load().isEmpty() && store.installments().isEmpty() && store.dues().isEmpty() && store.templates().isEmpty() && store.accounts().isEmpty())) return true
         return try {
             val resolver = context.contentResolver
             val tree = Uri.parse(prefs(context).getString("folder", null) ?: return false)

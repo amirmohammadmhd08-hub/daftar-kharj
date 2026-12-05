@@ -73,7 +73,7 @@ class QuickActivity : Activity() {
     private fun record(store: Store, value: Long, cat: String) {
         if (isFinishing || done) return
         val id = UUID.randomUUID().toString()
-        store.put(Entry(id, value, cat, cat, false, today(), nowTime()))
+        store.put(Entry(id, value, cat, cat, false, today(), nowTime(), store.defaultAccount()))
         lastId = id
         SpendWidget.refresh(this)
         done = true

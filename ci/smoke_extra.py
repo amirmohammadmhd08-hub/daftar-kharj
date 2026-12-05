@@ -91,6 +91,23 @@ if b"%PDF" not in head:
     failures.append("pdf file missing")
 adb("shell", "am", "force-stop", PKG); start()
 
+# مرحله ۸: حساب‌ها
+def add_account(name, value):
+    tap("＋ حساب"); tap_field(); enter(name)
+    if value:
+        adb("shell", "input", "keyevent", "KEYCODE_TAB"); time.sleep(1); enter(value)
+    tap("ذخیره")
+
+tap("تنظیمات"); tap("حساب‌ها و موجودی"); add_account("Cash", "500")
+expect("۵۰۰٬۰۰۰ تومان", "account saved"); shot("80-accounts"); tap("بازگشت")
+expect("از حساب: Cash", "account picker"); type_amount("20"); tap("خوراک")
+expect("موجودی ۴۸۰٬۰۰۰", "balance after expense"); shot("81-home-account")
+adb("shell", "am", "force-stop", PKG); start()
+tap("تنظیمات"); tap("حساب‌ها و موجودی"); add_account("Bank", "")
+tap("جابه‌جایی"); tap_field(); enter("80"); shot("82-transfer"); tap("ذخیره")
+expect("۴۰۰٬۰۰۰ تومان", "transfer from"); expect("۸۰٬۰۰۰ تومان", "transfer to"); shot("83-after-transfer")
+adb("shell", "am", "force-stop", PKG); start()
+
 def pin():
     time.sleep(2); enter("1234"); adb("shell", "input", "keyevent", "KEYCODE_ENTER"); time.sleep(4)
 

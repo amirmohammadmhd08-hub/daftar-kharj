@@ -43,6 +43,7 @@ private const val SETTINGS = 3
 private const val CATS = 4
 private const val LIMITS = 5
 private const val TEMPLATES = 6
+private const val ACCOUNTS = 7
 
 class MainActivity : Activity() {
     private lateinit var store: Store
@@ -58,6 +59,8 @@ class MainActivity : Activity() {
     private var income = false
     private var cat = ""          // دسته انتخاب‌شده (ویرایش یا حدس از متن)
     private var amountText = ""
+    private var account = ""      // حساب انتخاب‌شده در فرم؛ خالی = پیش‌فرض
+    private var accountNames = emptyMap<String, String>()
     private var titleText = ""
     private var date = ""
     private var time = ""
@@ -94,6 +97,7 @@ class MainActivity : Activity() {
             income = it.getBoolean("income")
             cat = it.getString("cat") ?: ""
             amountText = it.getString("amount") ?: ""
+            account = it.getString("account") ?: ""
             titleText = it.getString("title") ?: ""
             date = it.getString("date") ?: date
             time = it.getString("time") ?: time
@@ -168,6 +172,7 @@ class MainActivity : Activity() {
         outState.putBoolean("income", income)
         outState.putString("cat", cat)
         outState.putString("amount", amountText)
+        outState.putString("account", account)
         outState.putString("title", titleText)
         outState.putString("date", date)
         outState.putString("time", time)
@@ -257,6 +262,7 @@ class MainActivity : Activity() {
     private fun render() {
         content.removeAllViews()
         amountField = null
+        accountNames = store.accounts().associate { it.id to it.name }
         val page = "$screen/$editing/$duesTab"
         if (page != lastPage) {
             scroller.scrollTo(0, 0)
@@ -274,6 +280,7 @@ class MainActivity : Activity() {
             CATS -> catsScreen()
             LIMITS -> limitsScreen()
             TEMPLATES -> templatesScreen()
+            ACCOUNTS -> accountsScreen()
             else -> entryScreen()
         }
         if (screen == ENTRY) showKeyboard() else hideKeyboard()
@@ -386,6 +393,7 @@ class MainActivity : Activity() {
         showPreview()
         ui.spaced(content, preview, 0, 2)
 
+        accountPicker(items)
         categoryGrid(items, tint)
 
         val tools = ui.row()
@@ -484,7 +492,8 @@ class MainActivity : Activity() {
                 .setNegativeButton("انصراف", null).show().keep()
             return
         }
-        val entry = Entry(UUID.randomUUID().toString(), t.amount, t.name, t.cat, false, today(), nowTime())
+        val entry = Entry(UUID.randomUUID().toString(), t.amount, t.name, t.cat, false, today(), nowTime(),
+            store.defaultAccount())
         val alerts = putWithAlerts(entry)
         SpendWidget.refresh(this)
         render()
@@ -569,10 +578,33 @@ class MainActivity : Activity() {
         val names = ui.column()
         names.addView(ui.text(e.title, 15f))
         val whenText = (if (withDate) jalaliText(e.date) + " · " else "") + faDigits(e.time)
-        names.addView(ui.text(e.cat + " · " + whenText, 12f, R.color.muted))
+        val from = accountNames[e.account]?.let { it + " · " } ?: ""
+        names.addView(ui.text(e.cat + " · " + from + whenText, 12f, R.color.muted))
         addView(names, LinearLayout.LayoutParams(0, WRAP, 1f))
         addView(ui.text((if (e.income) "＋" else "−") + money(e.amount), 15f, tint, true))
         setOnClickListener { edit(e) }
+    }
+
+    /** فقط وقتی حسابی ساخته شده دیده می‌شود */
+    private fun accountPicker(items: List<Entry>) {
+        val accounts = store.accounts()
+        if (accounts.isEmpty()) return
+        val old = editing?.let { id -> items.firstOrNull { it.id == id } }
+        val chosen = account.ifEmpty { old?.account ?: store.defaultAccount() }
+        val current = accounts.firstOrNull { it.id == chosen }
+        val text = (if (income) "به حساب: " else "از حساب: ") + if (current == null) "هیچ‌کدام"
+            else current.name + " · موجودی " + signedMoney(accountBalance(current, items))
+        val pick = ui.text(text, 13f, R.color.accent, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, ui.dp(8), 0, ui.dp(8))
+        }
+        pick.setOnClickListener {
+            AlertDialog.Builder(this).setItems(accounts.map { it.name }.toTypedArray()) { _, i ->
+                account = accounts[i].id
+                render()
+            }.show().keep()
+        }
+        ui.spaced(content, pick, 0, 0)
     }
 
     private fun categoryGrid(items: List<Entry>, tint: Int) {
@@ -616,7 +648,7 @@ class MainActivity : Activity() {
     }
 
     private fun resetForm() {
-        editing = null; income = false; cat = ""; amountText = ""; titleText = ""
+        editing = null; income = false; cat = ""; amountText = ""; titleText = ""; account = ""
         date = today(); time = nowTime(); customWhen = false; details = false; allCats = false
     }
 
@@ -635,7 +667,8 @@ class MainActivity : Activity() {
         val finalCat = category.ifEmpty { old?.cat ?: "سایر" }
         val name = titleText.trim().let { if (it.isEmpty() || (old != null && it == old.cat)) finalCat else it }
         val entry = Entry(old?.id ?: UUID.randomUUID().toString(), amount, name, finalCat, income,
-            if (customWhen) date else today(), if (customWhen) time else nowTime())
+            if (customWhen) date else today(), if (customWhen) time else nowTime(),
+            account.ifEmpty { old?.account ?: store.defaultAccount() })
         val alerts = putWithAlerts(entry)
         resetForm()
         SpendWidget.refresh(this)
@@ -661,6 +694,7 @@ class MainActivity : Activity() {
         editFrom = screen
         editing = e.id; income = e.income; cat = e.cat
         amountText = toThousands(e.amount); titleText = if (e.title == e.cat) "" else e.title
+        account = e.account
         date = e.date; time = e.time; customWhen = true; details = true; allCats = false
         go(ENTRY)
     }
@@ -971,7 +1005,8 @@ class MainActivity : Activity() {
     }
 
     private fun pay(p: Installment, month: Jalali) {
-        val entry = Entry(UUID.randomUUID().toString(), p.amount, p.name, p.cat, false, today(), nowTime())
+        val entry = Entry(UUID.randomUUID().toString(), p.amount, p.name, p.cat, false, today(), nowTime(),
+            store.defaultAccount())
         store.put(entry)
         store.putInstallment(p.copy(paid = monthKey(month), done = p.done + 1))
         SpendWidget.refresh(this)
@@ -1176,7 +1211,7 @@ class MainActivity : Activity() {
         val parts = settle(due, value, UUID.randomUUID().toString())
         store.putDues(parts)
         val entry = Entry(UUID.randomUUID().toString(), value, due.label,
-            if (due.owe) "سایر" else "طلب برگشتی", !due.owe, today(), nowTime())
+            if (due.owe) "سایر" else "طلب برگشتی", !due.owe, today(), nowTime(), store.defaultAccount())
         if (record) store.put(entry)
         SpendWidget.refresh(this)
         render()
@@ -1200,8 +1235,11 @@ class MainActivity : Activity() {
         lists.addView(ui.button("دسته‌های دلخواه") { go(CATS) }, ui.weighted())
         lists.addView(ui.button("خرج‌های تکراری") { go(TEMPLATES) }, ui.weighted())
         ui.spaced(content, lists, 0, 0)
-        ui.spaced(content, ui.button(if (Lock.enabled(this)) "قفل اپ: روشن (لمس = خاموش)"
-            else "قفل اپ: خاموش (لمس = روشن)") { toggleLock() }, 4, 12)
+        val last = ui.row()
+        last.addView(ui.button("حساب‌ها و موجودی") { go(ACCOUNTS) }, ui.weighted())
+        last.addView(ui.button(if (Lock.enabled(this)) "قفل اپ: روشن (لمس = خاموش)"
+            else "قفل اپ: خاموش (لمس = روشن)") { toggleLock() }, ui.weighted())
+        ui.spaced(content, last, 0, 12)
         ui.spaced(content, ui.button("ذخیره فایل پشتیبان") {
             createDocument(REQUEST_SAVE_BACKUP, "application/json", "daftar-kharj-" + today() + ".json")
         })
@@ -1376,6 +1414,113 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun accountsScreen() {
+        title("حساب‌ها")
+        val items = store.load()
+        val accounts = store.accounts()
+        if (accounts.isEmpty()) {
+            ui.spaced(content, ui.text("نقد و هر کارت را با موجودی امروزش اضافه کن. ثبت‌های از این به بعد از موجودی کم یا به آن اضافه می‌شوند؛ ثبت‌های قبلی حساب نمی‌شوند.",
+                13f, R.color.muted))
+        } else {
+            val total = accounts.sumOf { accountBalance(it, items) }
+            ui.spaced(content, ui.text("جمع موجودی: " + signedMoney(total) + " تومان", 16f, isBold = true))
+        }
+        val default = store.defaultAccount()
+        for (a in accounts) {
+            val balance = accountBalance(a, items)
+            val card = card()
+            card.addView(ui.text(a.name + if (a.id == default) " (پیش‌فرض)" else "", 15f, isBold = true))
+            card.addView(ui.text(signedMoney(balance) + " تومان · لمس برای ویرایش", 14f,
+                if (balance < 0) R.color.expense else R.color.muted))
+            card.setOnClickListener { accountDialog(a) }
+            ui.spaced(content, card, 2, 2)
+        }
+        ui.spaced(content, ui.button("＋ حساب", R.color.accent, R.color.on_accent) { accountDialog(null) })
+        if (accounts.size > 1) ui.spaced(content, ui.button("جابه‌جایی بین حساب‌ها") { transferDialog() })
+    }
+
+    private fun accountDialog(old: Account?) {
+        val box = dialogBox()
+        val name = ui.input("نام، مثلاً نقد یا کارت ملت", old?.name ?: "") {}
+        ui.spaced(box, name)
+        ui.spaced(box, ui.text(if (old == null) "موجودی امروز (خالی = صفر)"
+            else "موجودی تازه (خالی = بدون تغییر). الان: " + signedMoney(accountBalance(old, store.load())), 13f,
+            R.color.muted), 4, 0)
+        val amount = moneyBox(box, 0)
+        val main = android.widget.CheckBox(this).apply {
+            text = "پیش‌فرض برای ثبت‌ها"
+            isChecked = old == null && store.accounts().isEmpty() || old != null && old.id == store.defaultAccount()
+        }
+        ui.spaced(box, main)
+        val builder = AlertDialog.Builder(this).setTitle(if (old == null) "حساب تازه" else "ویرایش حساب")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("ذخیره", null)
+            .setNegativeButton("انصراف", null)
+        if (old != null) builder.setNeutralButton("حذف") { _, _ ->
+            val default = store.defaultAccount()
+            store.removeAccount(old.id)
+            render()
+            offerUndo("حساب حذف شد؛ ثبت‌ها می‌مانند") {
+                store.putAccounts(listOf(old))
+                store.setDefaultAccount(default)
+            }
+        }
+        val dialog = builder.show()
+        dialog.keep()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (name.text.isBlank()) {
+                toast("نام حساب را وارد کن.")
+            } else {
+                var a = Account(old?.id ?: UUID.randomUUID().toString(), name.text.toString().trim(), old?.opening ?: 0)
+                if (amount.text.isNotBlank())
+                    a = withBalance(a, thousandsToToman(amount.text.toString()), store.load())
+                store.putAccounts(listOf(a))
+                if (main.isChecked) store.setDefaultAccount(a.id)
+                dialog.dismiss()
+                render()
+            }
+        }
+    }
+
+    private fun transferDialog() {
+        val accounts = store.accounts()
+        if (accounts.size < 2) return
+        var from = accounts[0]
+        var to = accounts[1]
+        val box = dialogBox()
+        lateinit var fromButton: TextView
+        lateinit var toButton: TextView
+        fun labels() {
+            fromButton.text = "از: " + from.name
+            toButton.text = "به: " + to.name
+        }
+        fun choose(done: (Account) -> Unit) {
+            AlertDialog.Builder(this).setItems(accounts.map { it.name }.toTypedArray()) { _, i ->
+                done(accounts[i])
+                labels()
+            }.show().keep()
+        }
+        fromButton = ui.button("") { choose { from = it } }
+        toButton = ui.button("") { choose { to = it } }
+        labels()
+        ui.spaced(box, fromButton)
+        ui.spaced(box, toButton)
+        val amount = moneyBox(box, 0)
+        AlertDialog.Builder(this).setTitle("جابه‌جایی").setView(box)
+            .setPositiveButton("ذخیره") { _, _ ->
+                val value = thousandsToToman(amount.text.toString())
+                if (value <= 0 || from.id == to.id) {
+                    toast("دو حساب متفاوت و مبلغ را انتخاب کن.")
+                } else {
+                    val before = listOf(from, to)
+                    store.putAccounts(transfer(from, to, value))
+                    render()
+                    offerUndo("جابه‌جا شد: " + money(value)) { store.putAccounts(before) }
+                }
+            }
+            .setNegativeButton("انصراف", null).show().keep()
+    }
+
     private fun toggleLock() {
         if (!Lock.available(this)) return toast("اول در تنظیمات گوشی رمز، الگو یا اثر انگشت بگذار.")
         val turnOn = !Lock.enabled(this)
@@ -1438,10 +1583,11 @@ class MainActivity : Activity() {
             val safe = if (v.isNotEmpty() && v[0] in "=+-@") "'$v" else v
             return "\"" + safe.replace("\"", "\"\"") + "\""
         }
-        val header = listOf("تاریخ میلادی", "تاریخ شمسی", "ساعت", "نوع", "دسته", "توضیح", "مبلغ (تومان)")
+        val header = listOf("تاریخ میلادی", "تاریخ شمسی", "ساعت", "نوع", "دسته", "توضیح", "مبلغ (تومان)", "حساب")
+        val names = store.accounts().associate { it.id to it.name }
         val rows = store.load().map {
             listOf(it.date, jalaliText(it.date), it.time, if (it.income) "دریافتی" else "خرج",
-                it.cat, it.title, it.amount.toString())
+                it.cat, it.title, it.amount.toString(), names[it.account] ?: "")
         }
         return "﻿" + (listOf(header) + rows).joinToString("\n") { r -> r.joinToString(",") { quote(it) } }
     }

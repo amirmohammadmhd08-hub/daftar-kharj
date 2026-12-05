@@ -9,7 +9,8 @@ data class Entry(
     val cat: String,
     val income: Boolean,
     val date: String,      // میلادی yyyy-MM-dd
-    val time: String       // HH:mm
+    val time: String,      // HH:mm
+    val account: String = "" // شناسه حساب، یا خالی
 )
 
 data class Parsed(
@@ -387,3 +388,21 @@ fun monthTotals(items: List<Entry>, year: Int, month: Int, count: Int = 6): List
             list.filter { it.income }.sumOf { it.amount })
     }
 }
+
+// ---------- حساب‌ها ----------
+/** opening: موجودی پایه؛ ثبت‌های همان حساب روی آن حساب می‌شوند */
+data class Account(val id: String, val name: String, val opening: Long)
+
+private fun net(id: String, items: List<Entry>) =
+    items.filter { it.account == id }.sumOf { if (it.income) it.amount else -it.amount }
+
+fun accountBalance(a: Account, items: List<Entry>): Long = a.opening + net(a.id, items)
+
+/** حساب با موجودی پایه‌ای که مانده امروزش برابر balance شود */
+fun withBalance(a: Account, balance: Long, items: List<Entry>) = a.copy(opening = balance - net(a.id, items))
+
+/** جابه‌جایی پول؛ خرج یا دریافتی حساب نمی‌شود */
+fun transfer(from: Account, to: Account, amount: Long): List<Account> =
+    listOf(from.copy(opening = from.opening - amount), to.copy(opening = to.opening + amount))
+
+fun signedMoney(value: Long): String = if (value < 0) "−" + money(-value) else money(value)
