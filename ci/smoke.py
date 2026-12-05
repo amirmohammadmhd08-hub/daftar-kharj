@@ -88,7 +88,9 @@ tap("اصلاح می‌کنم")
 adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1)
 tap("گزارش"); shot("05-report"); tap("بازگشت")
 tap("قسط‌ها"); shot("06-plans"); tap("قسط جدید"); shot("07-plan-dialog"); tap("انصراف"); tap("بازگشت")
-tap("تنظیمات"); shot("08-settings"); tap("بازگشت")
+tap("تنظیمات"); shot("08-settings")
+# دکمه‌های تک در ردیف باید دیده شوند
+expect("دسته‌های دلخواه", "lone button"); expect("خروجی اکسل", "lone button"); tap("بازگشت")
 extra = __import__("os").path.join(__import__("os").path.dirname(__file__), "smoke_extra.py")
 if __import__("os").path.exists(extra):
     exec(open(extra, encoding="utf-8").read())

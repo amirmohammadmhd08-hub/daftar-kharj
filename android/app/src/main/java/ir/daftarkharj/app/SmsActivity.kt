@@ -7,6 +7,7 @@ import android.content.Context
 import android.os.Bundle
 import android.view.View
 import android.widget.ScrollView
+import android.widget.Space
 import android.widget.TextView
 import android.widget.Toast
 
@@ -72,7 +73,7 @@ class SmsActivity : Activity() {
                         Toast.LENGTH_SHORT).show()
                     done()
                 }, ui.weighted())
-                repeat(3 - group.size) { line.addView(View(this), ui.filler()) }
+                repeat(3 - group.size) { line.addView(Space(this), ui.weighted()) }
                 ui.spaced(box, line, 0, 0)
             }
             ui.spaced(box, ui.button("نادیده بگیر") { done() })

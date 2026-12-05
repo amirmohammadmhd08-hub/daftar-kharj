@@ -163,7 +163,7 @@ for key in ("entries", "installments", "dues", "templates", "catBudgets", "accou
 adb("shell", "rm -f /sdcard/Download/daftar-kharj-*.json")
 tap("تنظیمات"); reveal("ذخیره فایل پشتیبان"); tap("ذخیره فایل پشتیبان"); time.sleep(3); tap("SAVE"); time.sleep(4)
 adb("shell", "pm", "clear", PKG); start(); shot("98-cleared")
-if find("آخرین ثبت‌ها"):
+if not find("اولین خرجت"):
     failures.append("data still there after clear")
 for round_ in (1, 2):
     tap("تنظیمات"); reveal("بازیابی از فایل"); tap("بازیابی از فایل"); time.sleep(3); shot("99-open%d" % round_)

@@ -117,7 +117,4 @@ class Ui(private val context: Context) {
     }
 
     fun weighted() = LinearLayout.LayoutParams(0, MATCH, 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
-
-    /** جای خالی کنار دکمه‌ها؛ ارتفاع صفر، وگرنه View ساده کل صفحه را می‌گیرد */
-    fun filler() = LinearLayout.LayoutParams(0, 0, 1f)
 }

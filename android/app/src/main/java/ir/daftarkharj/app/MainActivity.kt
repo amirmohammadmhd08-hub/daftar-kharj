@@ -24,6 +24,7 @@ import android.widget.LinearLayout
 import android.widget.NumberPicker
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.Space
 import android.widget.TextView
 import android.widget.Toast
 import java.util.UUID
@@ -479,7 +480,7 @@ class MainActivity : Activity() {
                 val mark = if (doneThisMonth(items, t, now.year, now.month)) " ✓" else ""
                 line.addView(ui.button(t.name + "\n" + money(t.amount) + mark) { recordTemplate(t) }, ui.weighted())
             }
-            if (group.size == 1) line.addView(View(this), ui.filler())
+            if (group.size == 1) line.addView(Space(this), ui.weighted())
             ui.spaced(content, line, 0, 0)
         }
     }
@@ -636,7 +637,7 @@ class MainActivity : Activity() {
         for (group in tiles.chunked(columns)) {
             val line = ui.row()
             for (tile in group) line.addView(tile, ui.weighted())
-            repeat(columns - group.size) { line.addView(View(this), ui.filler()) }
+            repeat(columns - group.size) { line.addView(Space(this), ui.weighted()) }
             ui.spaced(content, line, 0, 0)
         }
     }
@@ -1231,7 +1232,7 @@ class MainActivity : Activity() {
     private fun pair(first: View, second: View?) {
         val line = ui.row()
         line.addView(first, ui.weighted())
-        if (second != null) line.addView(second, ui.weighted()) else line.addView(View(this), ui.filler())
+        line.addView(second ?: Space(this), ui.weighted())
         ui.spaced(content, line, 0, 0)
     }
 
