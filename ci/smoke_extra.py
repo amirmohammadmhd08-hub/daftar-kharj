@@ -53,6 +53,7 @@ if find("ALLOW"):
     tap("ALLOW")
 expect("بدهی به Ali", "due saved"); expect("امروز سررسید است", "due today"); shot("51-dues"); tap("بازگشت")
 find("سررسید: بدهی") or scroll(); expect("سررسید: بدهی به Ali", "home due card"); shot("52-home-due")
+adb("shell", "am", "force-stop", PKG); start()
 tap("قسط‌ها"); tap("طلب و بدهی و چک"); tap("تسویه شد"); shot("53-settle"); tap("تأیید تسویه")
 expect("تسویه‌شده‌های اخیر", "settled"); shot("54-settled"); tap("بازگشت")
 find("بدهی به Ali") or scroll(); expect("بدهی به Ali", "settled entry recorded"); shot("55-entry")
