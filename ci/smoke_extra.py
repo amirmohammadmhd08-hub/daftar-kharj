@@ -28,13 +28,8 @@ tap("بیشتر"); find("Cafe") or scroll(); expect("Cafe", "custom category til
 start(); tap("گزارش"); expect("مقایسه با", "comparison"); shot("34-compare"); tap("بازگشت")
 
 # مرحله ۴: جستجوی همه ماه‌ها، میانبر، اینترو
-start(); tap("بیشتر"); find("Cafe") or scroll()
-for n in nodes():
-    if "EditText" in n.get("class", ""):
-        x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
-        adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(1)
-        break
-adb("shell", "input", "keyevent", "KEYCODE_MOVE_END"); adb("shell", "input keyevent " + "KEYCODE_DEL " * 8)
+# بستن کامل تا کادر مبلغ خالی باشد
+adb("shell", "am", "force-stop", PKG); start(); tap("بیشتر"); find("Cafe") or scroll()
 enter("7"); tap("Cafe"); shot("40-saved-cafe")
 tap("گزارش"); tap("ماه قبل"); tap("جستجو در همه"); enter("Cafe"); adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1)
 find("در همه ماه‌ها:") or scroll(); expect("در همه ماه‌ها:", "search all months"); shot("41-search")
