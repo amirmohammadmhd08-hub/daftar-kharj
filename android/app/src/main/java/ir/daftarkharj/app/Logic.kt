@@ -336,3 +336,40 @@ fun jalaliToIso(year: Int, month: Int, day: Int): String? {
     }
     return null
 }
+
+// ---------- بودجه دسته‌ها و خرج‌های تکراری ----------
+data class Template(val id: String, val name: String, val amount: Long, val cat: String)
+
+data class CatBudget(val cat: String, val spent: Long, val budget: Long) {
+    val over get() = spent > budget
+    val near get() = !over && spent * 100 >= budget * 80
+}
+
+/** وضعیت دسته‌هایی که سقف دارند، پرمصرف‌ترها (نسبت به سقف) اول */
+fun catBudgets(monthItems: List<Entry>, budgets: Map<String, Long>): List<CatBudget> {
+    val sums = sumByCat(monthItems.filter { !it.income })
+    return budgets.filter { it.value > 0 }.map { CatBudget(it.key, sums[it.key] ?: 0L, it.value) }
+        .sortedByDescending { it.spent.toDouble() / it.budget }
+}
+
+/** پیام‌هایی برای سقف‌هایی که همین تغییر از آن‌ها رد کرده است */
+fun budgetAlerts(before: List<Entry>, after: List<Entry>, year: Int, month: Int,
+                 total: Long, cats: Map<String, Long>): List<String> {
+    val old = monthExpenses(before, year, month)
+    val new = monthExpenses(after, year, month)
+    fun crossed(limit: Long, cat: String?): Boolean {
+        fun sum(list: List<Entry>) = list.filter { cat == null || it.cat == cat }.sumOf { it.amount }
+        return limit > 0 && sum(old) <= limit && sum(new) > limit
+    }
+    val alerts = mutableListOf<String>()
+    if (crossed(total, null)) alerts.add("از بودجه این ماه رد شدی.")
+    for ((cat, limit) in cats) if (crossed(limit, cat)) alerts.add("از سقف «" + cat + "» رد شدی.")
+    return alerts
+}
+
+/** آیا این خرج تکراری در این ماه / امروز ثبت شده است */
+fun doneThisMonth(items: List<Entry>, t: Template, year: Int, month: Int): Boolean =
+    monthExpenses(items, year, month).any { it.cat == t.cat && it.title == t.name }
+
+fun doneOn(items: List<Entry>, t: Template, date: String): Boolean =
+    items.any { !it.income && it.date == date && it.cat == t.cat && it.title == t.name }

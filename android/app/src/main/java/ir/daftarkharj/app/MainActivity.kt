@@ -40,6 +40,8 @@ private const val REPORT = 1
 private const val PLANS = 2
 private const val SETTINGS = 3
 private const val CATS = 4
+private const val LIMITS = 5
+private const val TEMPLATES = 6
 
 class MainActivity : Activity() {
     private lateinit var store: Store
@@ -71,6 +73,8 @@ class MainActivity : Activity() {
 
     private val dialogs = mutableListOf<android.app.Dialog>()
     private var autoPrompt = false
+    private lateinit var scroller: ScrollView
+    private var lastPage = ""
 
     private var undoAction: (() -> Unit)? = null
     private var undoText = ""
@@ -203,11 +207,11 @@ class MainActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
         content = ui.column().apply { setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(8)) }
-        val scroll = ScrollView(this).apply {
+        scroller = ScrollView(this).apply {
             isFillViewport = true
             addView(content)
         }
-        root.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        root.addView(scroller, LinearLayout.LayoutParams(MATCH, 0, 1f))
         undoBar = ui.row().apply {
             background = ui.rounded(R.color.soft)
             setPadding(ui.dp(14), ui.dp(4), ui.dp(6), ui.dp(4))
@@ -247,6 +251,11 @@ class MainActivity : Activity() {
     private fun render() {
         content.removeAllViews()
         amountField = null
+        val page = "$screen/$editing/$duesTab"
+        if (page != lastPage) {
+            scroller.scrollTo(0, 0)
+            lastPage = page
+        }
         if (Lock.locked(this)) {
             lockScreen()
             hideKeyboard()
@@ -257,6 +266,8 @@ class MainActivity : Activity() {
             PLANS -> plansScreen()
             SETTINGS -> settingsScreen()
             CATS -> catsScreen()
+            LIMITS -> limitsScreen()
+            TEMPLATES -> templatesScreen()
             else -> entryScreen()
         }
         if (screen == ENTRY) showKeyboard() else hideKeyboard()
@@ -399,6 +410,8 @@ class MainActivity : Activity() {
             ui.spaced(content, edit)
         } else {
             ui.spaced(content, ui.text("با لمس دسته، ثبت می‌شود.", 12f, R.color.muted).apply { gravity = Gravity.CENTER })
+            if (!income) templatesRow(items)
+            limitWarnings(inMonth)
             nextPlan()
             nextDue()
             recent(items)
@@ -420,9 +433,57 @@ class MainActivity : Activity() {
         ui.spaced(content, card, 2, 2)
     }
 
-    private fun monthSpent(): Long {
+    /** ثبت یک خرج و برگرداندن هشدارهای بودجه */
+    private fun putWithAlerts(entry: Entry): List<String> {
+        val before = store.load()
+        store.put(entry)
         val now = jalaliOf(today())
-        return monthExpenses(store.load(), now.year, now.month).sumOf { it.amount }
+        return budgetAlerts(before, store.load(), now.year, now.month, store.budget(), store.catBudgets())
+    }
+
+    private fun limitWarnings(inMonth: List<Entry>) {
+        val cats = store.cats(false)
+        val warn = catBudgets(inMonth, store.catBudgets()).filter { it.cat in cats && (it.over || it.near) }
+        if (warn.isEmpty()) return
+        val card = card()
+        card.addView(ui.text("سقف دسته‌ها", 15f, isBold = true))
+        for (c in warn) card.addView(ui.text(c.cat + ": " + money(c.spent) + " از " + money(c.budget) +
+            (if (c.over) " · بیشتر از سقف" else " · نزدیک سقف"), 13f, if (c.over) R.color.expense else R.color.muted))
+        card.setOnClickListener { go(LIMITS) }
+        ui.spaced(content, card, 10, 4)
+    }
+
+    private fun templatesRow(items: List<Entry>) {
+        val list = store.templates()
+        if (list.isEmpty()) return
+        val now = jalaliOf(today())
+        ui.spaced(content, ui.text("خرج‌های تکراری (لمس = ثبت)", 14f, R.color.muted, true), 12, 2)
+        for (group in list.chunked(2)) {
+            val line = ui.row()
+            for (t in group) {
+                val mark = if (doneThisMonth(items, t, now.year, now.month)) " ✓" else ""
+                line.addView(ui.button(t.name + "\n" + money(t.amount) + mark) { recordTemplate(t) }, ui.weighted())
+            }
+            if (group.size == 1) line.addView(View(this), ui.weighted())
+            ui.spaced(content, line, 0, 0)
+        }
+    }
+
+    private fun recordTemplate(t: Template, confirmed: Boolean = false) {
+        val again = doneOn(store.load(), t, today())
+        if (!confirmed && (again || t.amount >= CONFIRM_FROM)) {
+            AlertDialog.Builder(this).setTitle(if (again) "امروز یک بار ثبت شده" else "مبلغ بزرگ است")
+                .setMessage(t.name + "، " + money(t.amount) + " تومان ثبت شود؟")
+                .setPositiveButton("بله، ثبت شود") { _, _ -> recordTemplate(t, true) }
+                .setNegativeButton("انصراف", null).show().keep()
+            return
+        }
+        val entry = Entry(UUID.randomUUID().toString(), t.amount, t.name, t.cat, false, today(), nowTime())
+        val alerts = putWithAlerts(entry)
+        SpendWidget.refresh(this)
+        render()
+        if (alerts.isNotEmpty()) toast(alerts.joinToString("\n"))
+        offerUndo(t.name + " −" + money(t.amount) + " ثبت شد") { store.remove(entry.id) }
     }
 
     /** نزدیک‌ترین قسط پرداخت‌نشده این ماه */
@@ -483,9 +544,11 @@ class MainActivity : Activity() {
         ui.spaced(content, card, 10, 8)
     }
 
-    private fun bar(box: LinearLayout, name: String, sum: Long, total: Long) {
+    private fun bar(box: LinearLayout, name: String, sum: Long, total: Long, limit: Long = 0) {
         val percent = (sum * 100 / total).toInt()
-        box.addView(ui.text(name + " · " + money(sum) + " · " + faDigits("$percent") + "٪", 13f))
+        box.addView(ui.text(name + " · " + money(sum) + " · " + faDigits("$percent") + "٪" +
+            (if (limit > 0) " · سقف " + money(limit) else ""), 13f,
+            if (limit > 0 && sum > limit) R.color.expense else R.color.fg))
         box.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { progress = percent })
     }
 
@@ -567,16 +630,13 @@ class MainActivity : Activity() {
         val name = titleText.trim().let { if (it.isEmpty() || (old != null && it == old.cat)) finalCat else it }
         val entry = Entry(old?.id ?: UUID.randomUUID().toString(), amount, name, finalCat, income,
             if (customWhen) date else today(), if (customWhen) time else nowTime())
-        val spentBefore = monthSpent()
-        store.put(entry)
-        val budget = store.budget()
-        val crossed = budget > 0 && spentBefore <= budget && monthSpent() > budget
+        val alerts = putWithAlerts(entry)
         resetForm()
         SpendWidget.refresh(this)
         screen = if (old != null) editFrom else ENTRY
         render()
         val sign = if (entry.income) "＋" else "−"
-        if (crossed) toast("از بودجه این ماه رد شدی.")
+        if (alerts.isNotEmpty()) toast(alerts.joinToString("\n"))
         offerUndo(finalCat + " " + sign + money(amount) + " ثبت شد") {
             if (old != null) store.put(old) else store.remove(entry.id)
         }
@@ -742,7 +802,8 @@ class MainActivity : Activity() {
             val chart = card()
             val groups = spent.groupBy { it.cat }.mapValues { g -> g.value.sumOf { it.amount } }
             for ((name, sum) in groups.entries.sortedByDescending { it.value }) {
-                bar(chart, name, sum, total)
+                // سقف‌ها ماهانه و فعلی‌اند؛ فقط کنار ماه جاری معنا دارند
+                bar(chart, name, sum, total, if (monthOffset == 0) store.catBudgets()[name] ?: 0 else 0)
             }
             ui.spaced(content, chart)
         }
@@ -1074,9 +1135,15 @@ class MainActivity : Activity() {
     private fun settingsScreen() {
         title("تنظیمات")
         val budget = store.budget()
-        ui.spaced(content, ui.button(if (budget > 0) "بودجه ماهانه: " + money(budget) + " تومان"
-            else "تعیین بودجه ماهانه") { budgetDialog() })
-        ui.spaced(content, ui.button("دسته‌های دلخواه") { go(CATS) })
+        val budgets = ui.row()
+        budgets.addView(ui.button(if (budget > 0) "بودجه ماهانه: " + money(budget) + " تومان"
+            else "تعیین بودجه ماهانه") { budgetDialog() }, ui.weighted())
+        budgets.addView(ui.button("بودجه هر دسته") { go(LIMITS) }, ui.weighted())
+        ui.spaced(content, budgets, 0, 0)
+        val lists = ui.row()
+        lists.addView(ui.button("دسته‌های دلخواه") { go(CATS) }, ui.weighted())
+        lists.addView(ui.button("خرج‌های تکراری") { go(TEMPLATES) }, ui.weighted())
+        ui.spaced(content, lists, 0, 0)
         ui.spaced(content, ui.button(if (Lock.enabled(this)) "قفل اپ: روشن (لمس = خاموش)"
             else "قفل اپ: خاموش (لمس = روشن)") { toggleLock() }, 4, 12)
         ui.spaced(content, ui.button("ذخیره فایل پشتیبان") {
@@ -1169,6 +1236,88 @@ class MainActivity : Activity() {
                 }
             }
             .setNegativeButton("انصراف", null).show().keep()
+    }
+
+    private fun limitsScreen() {
+        title("سقف دسته‌ها")
+        ui.spaced(content, ui.text("دسته را لمس کن و سقف ماهانه بگذار. خالی = بدون سقف.", 13f, R.color.muted))
+        val now = jalaliOf(today())
+        val spent = sumByCat(monthExpenses(store.load(), now.year, now.month))
+        val limits = store.catBudgets()
+        for (name in store.cats(false)) {
+            val limit = limits[name] ?: 0
+            val used = spent[name] ?: 0
+            val card = card()
+            card.addView(ui.text(name, 15f, isBold = true))
+            card.addView(ui.text(if (limit > 0) money(used) + " از " + money(limit) + " این ماه"
+                else "بدون سقف · این ماه " + money(used), 13f, if (limit in 1 until used) R.color.expense else R.color.muted))
+            card.setOnClickListener { limitDialog(name, limit) }
+            ui.spaced(content, card, 2, 2)
+        }
+    }
+
+    private fun limitDialog(name: String, old: Long) {
+        val box = dialogBox()
+        val field = moneyBox(box, old)
+        AlertDialog.Builder(this).setTitle("سقف ماهانه " + name).setView(box)
+            .setPositiveButton("ذخیره") { _, _ ->
+                store.setCatBudget(name, thousandsToToman(field.text.toString()))
+                render()
+            }
+            .setNegativeButton("انصراف", null).show().keep()
+    }
+
+    private fun templatesScreen() {
+        title("خرج‌های تکراری")
+        ui.spaced(content, ui.text("اجاره، شارژ و مانند آن را یک بار تعریف کن؛ در صفحه اصلی با یک لمس ثبت می‌شود.",
+            13f, R.color.muted))
+        for (t in store.templates()) {
+            val card = card()
+            card.addView(ui.text(t.name, 15f, isBold = true))
+            card.addView(ui.text(money(t.amount) + " تومان · " + t.cat + " · لمس برای ویرایش", 13f, R.color.muted))
+            card.setOnClickListener { templateDialog(t) }
+            ui.spaced(content, card, 2, 2)
+        }
+        ui.spaced(content, ui.button("＋ خرج تکراری", R.color.accent, R.color.on_accent) { templateDialog(null) })
+    }
+
+    private fun templateDialog(old: Template?) {
+        val box = dialogBox()
+        val name = ui.input("نام، مثلاً اجاره", old?.name ?: "") {}
+        ui.spaced(box, name)
+        val amount = moneyBox(box, old?.amount ?: 0)
+        var chosen = old?.cat ?: "قبض و اجاره"
+        lateinit var pick: TextView
+        pick = ui.button("دسته: $chosen") {
+            val names = store.cats(false)
+            AlertDialog.Builder(this).setItems(names.toTypedArray()) { _, i ->
+                chosen = names[i]
+                pick.text = "دسته: $chosen"
+            }.show().keep()
+        }
+        ui.spaced(box, pick)
+        val builder = AlertDialog.Builder(this).setTitle(if (old == null) "خرج تکراری" else "ویرایش")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("ذخیره", null)
+            .setNegativeButton("انصراف", null)
+        if (old != null) builder.setNeutralButton("حذف") { _, _ ->
+            store.removeTemplate(old.id)
+            render()
+            offerUndo("حذف شد") { store.putTemplate(old) }
+        }
+        val dialog = builder.show()
+        dialog.keep()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val value = thousandsToToman(amount.text.toString())
+            if (name.text.isBlank() || value <= 0) {
+                toast("نام و مبلغ را وارد کن.")
+            } else {
+                store.putTemplate(Template(old?.id ?: UUID.randomUUID().toString(), name.text.toString().trim(),
+                    value, chosen))
+                dialog.dismiss()
+                render()
+            }
+        }
     }
 
     private fun toggleLock() {

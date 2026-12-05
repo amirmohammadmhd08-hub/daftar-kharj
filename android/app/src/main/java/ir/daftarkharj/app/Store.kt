@@ -46,6 +46,8 @@ class Store(context: Context) {
         .put("entries", JSONArray(encode(load())))
         .put("installments", JSONArray(encodeInstallments(installments())))
         .put("dues", JSONArray(encodeDues(dues())))
+        .put("templates", JSONArray(encodeTemplates(templates())))
+        .put("catBudgets", encodeBudgets(catBudgets()))
         .put("budget", budget())
         .put("catsOut", JSONArray(customCats(false)))
         .put("catsIn", JSONArray(customCats(true)))
@@ -121,6 +123,60 @@ class Store(context: Context) {
         }
     }
 
+    /** سقف ماهانه هر دسته به تومان */
+    fun catBudgets(): Map<String, Long> = try {
+        val o = JSONObject(prefs.getString("cat_budgets", "{}") ?: "{}")
+        o.keys().asSequence().associateWith { o.optLong(it) }.filterValues { it > 0 }
+    } catch (e: Exception) {
+        emptyMap()
+    }
+
+    fun setCatBudget(cat: String, value: Long) {
+        val map = catBudgets().toMutableMap()
+        if (value > 0) map[cat] = value else map.remove(cat)
+        prefs.edit().putString("cat_budgets", encodeBudgets(map).toString()).apply()
+    }
+
+    private fun encodeBudgets(map: Map<String, Long>) = JSONObject().also { o ->
+        for ((cat, value) in map) o.put(cat, value)
+    }
+
+    fun templates(): List<Template> = try {
+        decodeTemplates(prefs.getString("templates", "[]") ?: "[]")
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    /** مورد ویرایش‌شده سر جای قبلی خود می‌ماند */
+    fun putTemplate(item: Template) {
+        val list = templates()
+        saveTemplates(if (list.any { it.id == item.id }) list.map { if (it.id == item.id) item else it }
+            else list + item)
+    }
+
+    fun removeTemplate(id: String) = saveTemplates(templates().filter { it.id != id })
+
+    private fun saveTemplates(list: List<Template>) {
+        rescue("templates") { decodeTemplates(it).size }
+        prefs.edit().putString("templates", encodeTemplates(list)).apply()
+    }
+
+    private fun encodeTemplates(list: List<Template>): String {
+        val array = JSONArray()
+        for (t in list) array.put(JSONObject().put("id", t.id).put("name", t.name).put("amount", t.amount)
+            .put("cat", t.cat))
+        return array.toString()
+    }
+
+    private fun decodeTemplates(text: String): List<Template> {
+        val array = JSONArray(text)
+        return (0 until array.length()).mapNotNull { n ->
+            val o = array.getJSONObject(n)
+            Template(o.optString("id"), o.optString("name"), o.optLong("amount"), o.optString("cat"))
+                .takeIf { it.id.isNotEmpty() && it.amount > 0 && it.name.isNotEmpty() }
+        }
+    }
+
     /** تعداد موارد بازیابی‌شده؛ متن خراب خطا می‌دهد */
     fun restore(text: String): Int {
         // هم متن پشتیبان قدیمی (آرایه) و هم فایل کامل (شیء) پذیرفته می‌شود
@@ -140,6 +196,12 @@ class Store(context: Context) {
             }
         }
         full?.optJSONArray("dues")?.let { putDues(decodeDues(it.toString())) }
+        full?.optJSONArray("templates")?.let { array ->
+            for (item in decodeTemplates(array.toString())) putTemplate(item)
+        }
+        full?.optJSONObject("catBudgets")?.let { o ->
+            for (cat in o.keys()) if (o.optLong(cat) > 0) setCatBudget(cat, o.optLong(cat))
+        }
         val ids = incoming.map { it.id }.toSet()
         save(load().filter { it.id !in ids } + incoming)
         return incoming.size

@@ -60,6 +60,25 @@ find("بدهی به Ali") or scroll(); expect("بدهی به Ali", "settled entr
 # صفحه اسکرول شده؛ برای مراحل بعد از نو باز کن
 adb("shell", "am", "force-stop", PKG); start()
 
+# مرحله ۶: سقف دسته و خرج تکراری
+def reveal(label):
+    for _ in range(5):
+        if find(label):
+            return True
+        scroll()
+    return False
+
+tap("تنظیمات"); tap("بودجه هر دسته"); tap("خوراک"); tap_field(); enter("50"); tap("ذخیره")
+expect("از ۵۰٬۰۰۰", "category limit saved"); shot("60-limits"); tap("بازگشت")
+reveal("بیشتر از سقف"); expect("بیشتر از سقف", "limit warning on home"); shot("61-warning")
+adb("shell", "am", "force-stop", PKG); start()
+tap("تنظیمات"); tap("خرج‌های تکراری"); tap("＋ خرج تکراری"); tap_field(); enter("Rent")
+adb("shell", "input", "keyevent", "KEYCODE_TAB"); time.sleep(1); enter("30"); shot("62-template-dialog"); tap("ذخیره")
+expect("Rent", "template saved"); shot("63-templates"); tap("بازگشت")
+reveal("Rent"); tap("Rent"); expect("برگرداندن", "template recorded"); shot("64-recorded")
+tap("Rent"); expect("امروز یک بار ثبت شده", "template repeat guard"); shot("65-repeat"); tap("انصراف")
+adb("shell", "am", "force-stop", PKG); start()
+
 def pin():
     time.sleep(2); enter("1234"); adb("shell", "input", "keyevent", "KEYCODE_ENTER"); time.sleep(4)
 
