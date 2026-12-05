@@ -1224,30 +1224,38 @@ class MainActivity : Activity() {
     }
 
     // ---------- تنظیمات و پشتیبان ----------
+    private fun section(name: String) =
+        ui.spaced(content, ui.text(name, 14f, R.color.accent, true), 10, 2)
+
+    /** دو دکمه کنار هم؛ اگر دومی نباشد جایش خالی می‌ماند */
+    private fun pair(first: View, second: View?) {
+        val line = ui.row()
+        line.addView(first, ui.weighted())
+        line.addView(second ?: View(this), ui.weighted())
+        ui.spaced(content, line, 0, 0)
+    }
+
     private fun settingsScreen() {
         title("تنظیمات")
         val budget = store.budget()
-        val budgets = ui.row()
-        budgets.addView(ui.button(if (budget > 0) "بودجه ماهانه: " + money(budget) + " تومان"
-            else "تعیین بودجه ماهانه") { budgetDialog() }, ui.weighted())
-        budgets.addView(ui.button("بودجه هر دسته") { go(LIMITS) }, ui.weighted())
-        ui.spaced(content, budgets, 0, 0)
-        val lists = ui.row()
-        lists.addView(ui.button("دسته‌های دلخواه") { go(CATS) }, ui.weighted())
-        lists.addView(ui.button("خرج‌های تکراری") { go(TEMPLATES) }, ui.weighted())
-        ui.spaced(content, lists, 0, 0)
-        val last = ui.row()
-        last.addView(ui.button("حساب‌ها و موجودی") { go(ACCOUNTS) }, ui.weighted())
-        last.addView(ui.button(if (Lock.enabled(this)) "قفل اپ: روشن (لمس = خاموش)"
-            else "قفل اپ: خاموش (لمس = روشن)") { toggleLock() }, ui.weighted())
-        ui.spaced(content, last, 0, 12)
-        ui.spaced(content, ui.button("ذخیره فایل پشتیبان") {
+        section("پول و برنامه‌ریزی")
+        pair(ui.button(if (budget > 0) "بودجه ماهانه: " + money(budget) + " تومان"
+            else "تعیین بودجه ماهانه") { budgetDialog() },
+            ui.button("بودجه هر دسته") { go(LIMITS) })
+        pair(ui.button("حساب‌ها و موجودی") { go(ACCOUNTS) }, ui.button("خرج‌های تکراری") { go(TEMPLATES) })
+        pair(ui.button("دسته‌های دلخواه") { go(CATS) }, null)
+
+        section("قفل و پیامک")
+        pair(ui.button(if (Lock.enabled(this)) "قفل اپ: روشن (لمس = خاموش)"
+            else "قفل اپ: خاموش (لمس = روشن)") { toggleLock() },
+            ui.button(if (SmsBank.enabled(this)) "پیامک بانک: روشن" else "پیامک بانک: خاموش") { toggleSms() })
+
+        section("پشتیبان و خروجی")
+        pair(ui.button("ذخیره فایل پشتیبان") {
             createDocument(REQUEST_SAVE_BACKUP, "application/json", "daftar-kharj-" + today() + ".json")
-        })
-        ui.spaced(content, ui.button("بازیابی از فایل") { openBackup() })
-        ui.spaced(content, ui.button("کپی متن پشتیبان") { copyBackup() })
-        ui.spaced(content, ui.button("بازیابی از متن") { restoreDialog() })
-        ui.spaced(content, ui.text(AutoBackup.status(this), 13f, R.color.muted), 12, 2)
+        }, ui.button("بازیابی از فایل") { openBackup() })
+        pair(ui.button("کپی متن پشتیبان") { copyBackup() }, ui.button("بازیابی از متن") { restoreDialog() })
+        ui.spaced(content, ui.text(AutoBackup.status(this), 13f, R.color.muted), 6, 2)
         ui.spaced(content, ui.button(if (AutoBackup.enabled(this)) "خاموش کردن پشتیبان خودکار"
             else "پشتیبان خودکار هفتگی: انتخاب پوشه") {
             if (AutoBackup.enabled(this)) {
@@ -1261,13 +1269,7 @@ class MainActivity : Activity() {
                 }
             }
         })
-        val tools = ui.row()
-        tools.addView(ui.button("خروجی اکسل (CSV)") { createDocument(REQUEST_CSV, "text/csv", "kharj.csv") },
-            ui.weighted())
-        tools.addView(ui.button(if (SmsBank.enabled(this)) "پیامک بانک: روشن" else "پیامک بانک: خاموش") {
-            toggleSms()
-        }, ui.weighted())
-        ui.spaced(content, tools, 0, 0)
+        pair(ui.button("خروجی اکسل (CSV)") { createDocument(REQUEST_CSV, "text/csv", "kharj.csv") }, null)
         ui.spaced(content, ui.text("اطلاعات فقط روی همین گوشی است و با حذف برنامه پاک می‌شود.", 13f, R.color.muted))
         ui.spaced(content, ui.text("طراحی توسط امیرمحمد مردانی", 14f, R.color.fg, true)
             .apply { gravity = Gravity.CENTER }, 24, 4)

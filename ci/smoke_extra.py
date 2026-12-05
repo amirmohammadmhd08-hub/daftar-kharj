@@ -125,6 +125,56 @@ reveal("برداشت") ; shot("94-after-sms")
 tap("گزارش"); reveal("۹۹٬۲۰۰"); expect("۹۹٬۲۰۰", "sms entry saved"); shot("95-sms-entry")
 adb("shell", "am", "force-stop", PKG); start()
 
+# پشتیبان: ذخیره، پاک کردن کامل اپ، بازیابی (دو بار) و مقایسه
+import json
+
+tap("قسط‌ها"); tap("قسط جدید"); tap_field(); enter("Loan")
+for value in ("100", "5"):
+    adb("shell", "input", "keyevent", "KEYCODE_TAB"); time.sleep(1); enter(value)
+tap("ذخیره"); expect("Loan", "installment saved"); shot("96-installment")
+adb("shell", "am", "force-stop", PKG); start()
+
+def save_backup(tag):
+    adb("shell", "rm -f /sdcard/Download/daftar-kharj-*.json")
+    tap("تنظیمات"); reveal("ذخیره فایل پشتیبان"); tap("ذخیره فایل پشتیبان"); time.sleep(3)
+    shot(tag); tap("SAVE"); time.sleep(4)
+    raw = adb("shell", "cat /sdcard/Download/daftar-kharj-*.json").decode("utf-8", "replace")
+    adb("shell", "am", "force-stop", PKG); start()
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        failures.append(tag + ": backup not readable: " + raw[:80])
+        return {}
+    for key, value in data.items():
+        if isinstance(value, list):
+            value.sort(key=lambda v: v["id"] if isinstance(v, dict) else v)
+    return data
+
+before = save_backup("97-save")
+print("SCREEN backup counts", {k: len(v) if isinstance(v, (list, dict)) else v for k, v in before.items()})
+for key in ("entries", "installments", "dues", "templates", "catBudgets", "accounts", "defaultAccount", "budget", "catsOut"):
+    if not before.get(key):
+        failures.append("backup is missing " + key)
+# فایلی که بازیابی می‌شود باید بماند
+adb("shell", "rm -f /sdcard/Download/daftar-kharj-*.json")
+tap("تنظیمات"); reveal("ذخیره فایل پشتیبان"); tap("ذخیره فایل پشتیبان"); time.sleep(3); tap("SAVE"); time.sleep(4)
+adb("shell", "pm", "clear", PKG); start(); shot("98-cleared")
+if find("آخرین ثبت‌ها"):
+    failures.append("data still there after clear")
+for round_ in (1, 2):
+    tap("تنظیمات"); reveal("بازیابی از فایل"); tap("بازیابی از فایل"); time.sleep(3); shot("99-open%d" % round_)
+    tap("daftar-kharj-"); time.sleep(4)
+    adb("shell", "am", "force-stop", PKG); start()
+shot("99-restored")
+after = save_backup("99-save-again")
+if after != before:
+    for key in sorted(set(before) | set(after)):
+        if before.get(key) != after.get(key):
+            print("SCREEN diff", key, "| before:", before.get(key), "| after:", after.get(key))
+    failures.append("restore does not reproduce the data")
+else:
+    print("SCREEN restore identical")
+
 def pin():
     time.sleep(2); enter("1234"); adb("shell", "input", "keyevent", "KEYCODE_ENTER"); time.sleep(4)
 
