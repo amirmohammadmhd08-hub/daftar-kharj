@@ -76,6 +76,10 @@ tap("تنظیمات"); tap("خرج‌های تکراری"); tap("＋ خرج تک
 adb("shell", "input", "keyevent", "KEYCODE_TAB"); time.sleep(1); enter("30"); shot("62-template-dialog"); tap("ذخیره")
 expect("Rent", "template saved"); shot("63-templates"); tap("بازگشت")
 reveal("Rent"); tap("Rent"); expect("برگرداندن", "template recorded"); shot("64-recorded")
+if find("خرج‌های تکراری (لمس = ثبت)") and not (find("سقف دسته‌ها") or find("آخرین ثبت‌ها")):
+    scroll()
+    if not (find("سقف دسته‌ها") or find("آخرین ثبت‌ها")):
+        failures.append("blank gap after the recurring row")
 tap("Rent"); expect("امروز یک بار ثبت شده", "template repeat guard"); shot("65-repeat"); tap("انصراف")
 adb("shell", "am", "force-stop", PKG); start()
 

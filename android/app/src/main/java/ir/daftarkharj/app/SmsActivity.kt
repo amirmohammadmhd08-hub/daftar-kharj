@@ -72,7 +72,7 @@ class SmsActivity : Activity() {
                         Toast.LENGTH_SHORT).show()
                     done()
                 }, ui.weighted())
-                repeat(3 - group.size) { line.addView(View(this), ui.weighted()) }
+                repeat(3 - group.size) { line.addView(View(this), ui.filler()) }
                 ui.spaced(box, line, 0, 0)
             }
             ui.spaced(box, ui.button("نادیده بگیر") { done() })

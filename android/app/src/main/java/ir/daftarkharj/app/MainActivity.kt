@@ -479,7 +479,7 @@ class MainActivity : Activity() {
                 val mark = if (doneThisMonth(items, t, now.year, now.month)) " ✓" else ""
                 line.addView(ui.button(t.name + "\n" + money(t.amount) + mark) { recordTemplate(t) }, ui.weighted())
             }
-            if (group.size == 1) line.addView(View(this), ui.weighted())
+            if (group.size == 1) line.addView(View(this), ui.filler())
             ui.spaced(content, line, 0, 0)
         }
     }
@@ -636,7 +636,7 @@ class MainActivity : Activity() {
         for (group in tiles.chunked(columns)) {
             val line = ui.row()
             for (tile in group) line.addView(tile, ui.weighted())
-            repeat(columns - group.size) { line.addView(View(this), ui.weighted()) }
+            repeat(columns - group.size) { line.addView(View(this), ui.filler()) }
             ui.spaced(content, line, 0, 0)
         }
     }
@@ -1231,7 +1231,7 @@ class MainActivity : Activity() {
     private fun pair(first: View, second: View?) {
         val line = ui.row()
         line.addView(first, ui.weighted())
-        line.addView(second ?: View(this), ui.weighted())
+        if (second != null) line.addView(second, ui.weighted()) else line.addView(View(this), ui.filler())
         ui.spaced(content, line, 0, 0)
     }
 
