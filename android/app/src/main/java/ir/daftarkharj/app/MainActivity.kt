@@ -39,6 +39,7 @@ private const val ENTRY = 0
 private const val REPORT = 1
 private const val PLANS = 2
 private const val SETTINGS = 3
+private const val CATS = 4
 
 class MainActivity : Activity() {
     private lateinit var store: Store
@@ -65,6 +66,9 @@ class MainActivity : Activity() {
     // گزارش
     private var monthOffset = 0
     private var query = ""
+
+    private val dialogs = mutableListOf<android.app.Dialog>()
+    private var autoPrompt = false
 
     private var undoAction: (() -> Unit)? = null
     private var undoText = ""
@@ -100,10 +104,48 @@ class MainActivity : Activity() {
         handleIntent(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (Lock.comeBack()) {
+            // پنجره‌های باز نباید روی صفحه قفل بمانند
+            dialogs.forEach { it.dismiss() }
+            dialogs.clear()
+        }
+        if (!Lock.authenticating) autoPrompt = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        Lock.leave()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        Lock.reset()
+    }
+
     override fun onResume() {
         super.onResume()
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!Lock.enabled(this))
         render()
         SpendWidget.refresh(this)
+        if (autoPrompt) {
+            autoPrompt = false
+            if (Lock.locked(this)) unlock()
+        }
+    }
+
+    private fun unlock() = Lock.authenticate(this) { ok -> if (ok) render() }
+
+    private fun lockScreen() {
+        clearUndo()
+        ui.spaced(content, ui.text("دفتر خرج قفل است", 20f, isBold = true).apply { gravity = Gravity.CENTER }, 80, 16)
+        ui.spaced(content, ui.button("باز کردن", R.color.accent, R.color.on_accent) { unlock() })
+    }
+
+    private fun android.app.Dialog.keep() {
+        dialogs.removeAll { !it.isShowing }
+        dialogs.add(this)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -124,7 +166,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (screen != ENTRY || editing != null) {
+        if (!Lock.locked(this) && (screen != ENTRY || editing != null)) {
             screen = if (editing != null) editFrom else ENTRY
             if (editing != null) resetForm()
             render()
@@ -171,10 +213,16 @@ class MainActivity : Activity() {
     private fun render() {
         content.removeAllViews()
         amountField = null
+        if (Lock.locked(this)) {
+            lockScreen()
+            hideKeyboard()
+            return
+        }
         when (screen) {
             REPORT -> reportScreen()
             PLANS -> plansScreen()
             SETTINGS -> settingsScreen()
+            CATS -> catsScreen()
             else -> entryScreen()
         }
         if (screen == ENTRY) showKeyboard() else hideKeyboard()
@@ -243,6 +291,8 @@ class MainActivity : Activity() {
         head.background = ui.rounded(R.color.card)
         head.setPadding(ui.dp(12), ui.dp(8), ui.dp(8), ui.dp(8))
         ui.spaced(content, head)
+
+        budgetCard(inMonth.filter { !it.income }.sumOf { it.amount })
 
         if (store.damaged() || store.rescued().isNotEmpty()) {
             ui.spaced(content, ui.button("بخشی از اطلاعات خوانده نشد. لمس کن تا نسخه خام کپی شود", textColor = R.color.expense) {
@@ -314,6 +364,25 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun budgetCard(spent: Long) {
+        val budget = store.budget()
+        if (budget <= 0) return
+        val over = spent > budget
+        val card = card()
+        card.addView(ui.text("بودجه ماه: " + money(spent) + " از " + money(budget), 13f))
+        card.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            progress = minOf(100L, spent * 100 / budget).toInt()
+        })
+        card.addView(ui.text(if (over) money(spent - budget) + " تومان بیشتر از بودجه"
+            else money(budget - spent) + " تومان مانده", 13f, if (over) R.color.expense else R.color.muted, over))
+        ui.spaced(content, card, 2, 2)
+    }
+
+    private fun monthSpent(): Long {
+        val now = jalaliOf(today())
+        return monthExpenses(store.load(), now.year, now.month).sumOf { it.amount }
+    }
+
     /** نزدیک‌ترین قسط پرداخت‌نشده این ماه */
     private fun nextPlan() {
         val today = jalaliOf(today())
@@ -376,7 +445,7 @@ class MainActivity : Activity() {
     }
 
     private fun categoryGrid(items: List<Entry>, tint: Int) {
-        val all = orderedCats(if (income) INCOME_CATS else EXPENSE_CATS,
+        val all = orderedCats(store.cats(income),
             items.filter { it.income == income }.map { it.cat })
         val width = resources.configuration.screenWidthDp
         val large = resources.configuration.fontScale > 1.3f
@@ -429,19 +498,23 @@ class MainActivity : Activity() {
             AlertDialog.Builder(this).setTitle("مبلغ بزرگ است")
                 .setMessage(money(amount) + " تومان درست است؟")
                 .setPositiveButton("بله، ثبت شود") { _, _ -> save(category, true) }
-                .setNegativeButton("اصلاح می‌کنم", null).show()
+                .setNegativeButton("اصلاح می‌کنم", null).show().keep()
             return
         }
         val finalCat = category.ifEmpty { old?.cat ?: "سایر" }
         val name = titleText.trim().let { if (it.isEmpty() || (old != null && it == old.cat)) finalCat else it }
         val entry = Entry(old?.id ?: UUID.randomUUID().toString(), amount, name, finalCat, income,
             if (customWhen) date else today(), if (customWhen) time else nowTime())
+        val spentBefore = monthSpent()
         store.put(entry)
+        val budget = store.budget()
+        val crossed = budget > 0 && spentBefore <= budget && monthSpent() > budget
         resetForm()
         SpendWidget.refresh(this)
         screen = if (old != null) editFrom else ENTRY
         render()
         val sign = if (entry.income) "＋" else "−"
+        if (crossed) toast("از بودجه این ماه رد شدی.")
         offerUndo(finalCat + " " + sign + money(amount) + " ثبت شد") {
             if (old != null) store.put(old) else store.remove(entry.id)
         }
@@ -516,7 +589,7 @@ class MainActivity : Activity() {
                     render()
                 }
             }
-            .setNegativeButton("انصراف", null).show()
+            .setNegativeButton("انصراف", null).show().keep()
     }
 
     private fun pickTime() {
@@ -526,7 +599,7 @@ class MainActivity : Activity() {
             time = clockOf(hour, minute)
             customWhen = true
             render()
-        }, h, m, true).show()
+        }, h, m, true).apply { show() }.keep()
     }
 
     // ---------- صدا و پیامک ----------
@@ -548,7 +621,7 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this).setTitle("ثبت از متن").setView(field)
             .setPositiveButton("پر کردن") { _, _ -> fillFromText(field.text.toString()) }
-            .setNegativeButton("انصراف", null).show()
+            .setNegativeButton("انصراف", null).show().keep()
     }
 
     private fun fillFromText(raw: String) {
@@ -560,7 +633,8 @@ class MainActivity : Activity() {
         income = if (bank != null) bank.income == true else income || looksLikeIncome(parsed.title)
         amountText = toThousands(parsed.amount)
         titleText = parsed.title
-        cat = guessCategory(parsed.title, income)
+        cat = store.customCats(income).firstOrNull { parsed.title.contains(it) }
+            ?: guessCategory(parsed.title, income)
         if (parsed.date != null || parsed.time != null) {
             date = parsed.date ?: today()
             time = parsed.time ?: nowTime()
@@ -593,6 +667,8 @@ class MainActivity : Activity() {
             if (got < total) R.color.expense else R.color.fg, true))
         ui.spaced(content, card)
 
+        comparison(year, month, if (monthOffset == 0) now.day else null)
+
         if (total > 0) {
             val chart = card()
             val groups = spent.groupBy { it.cat }.mapValues { g -> g.value.sumOf { it.amount } }
@@ -606,6 +682,30 @@ class MainActivity : Activity() {
         ui.spaced(content, ui.input("جستجو در توضیح یا دسته", query) { query = it; list(results, items) })
         ui.spaced(content, results)
         list(results, items)
+    }
+
+    private fun comparison(year: Int, month: Int, upToDay: Int?) {
+        val all = store.load()
+        val (prevYear, prevMonth) = shiftMonth(year, month, -1)
+        val current = monthExpenses(all, year, month, upToDay)
+        val before = monthExpenses(all, prevYear, prevMonth, upToDay)
+        val a = current.sumOf { it.amount }
+        val b = before.sumOf { it.amount }
+        if (a == 0L && b == 0L) return
+        val card = card()
+        card.addView(ui.text("مقایسه با " + monthName(prevMonth) +
+            (if (upToDay != null) " (تا همین روز)" else ""), 15f, isBold = true))
+        if (b == 0L) {
+            card.addView(ui.text("در آن بازه خرجی ثبت نشده.", 13f, R.color.muted))
+        } else {
+            val diff = a - b
+            val headline = if (diff == 0L) "بدون تغییر" else money(Math.abs(diff)) + " تومان " +
+                (if (diff > 0) "بیشتر" else "کمتر") + " (" + faDigits("${Math.abs(diff) * 100 / b}") + "٪)"
+            card.addView(ui.text(headline, 14f, if (diff > 0) R.color.expense else R.color.income, true))
+            for ((name, change) in catChanges(current, before)) card.addView(ui.text(
+                name + ": " + money(Math.abs(change)) + (if (change > 0) " بیشتر" else " کمتر"), 13f, R.color.muted))
+        }
+        ui.spaced(content, card)
     }
 
     private fun list(box: LinearLayout, items: List<Entry>) {
@@ -662,7 +762,7 @@ class MainActivity : Activity() {
     private fun chooseMonth(p: Installment, current: Jalali, next: Jalali) {
         val names = arrayOf(monthName(current.month), monthName(next.month))
         AlertDialog.Builder(this).setTitle("این پرداخت برای کدام ماه است؟")
-            .setItems(names) { _, i -> pay(p, if (i == 0) current else next) }.show()
+            .setItems(names) { _, i -> pay(p, if (i == 0) current else next) }.show().keep()
     }
 
     private fun pay(p: Installment, month: Jalali) {
@@ -694,10 +794,11 @@ class MainActivity : Activity() {
         var chosen = old?.cat ?: "قسط موتور"
         lateinit var pick: TextView
         pick = ui.button("دسته: $chosen") {
-            AlertDialog.Builder(this).setItems(EXPENSE_CATS.toTypedArray()) { _, i ->
-                chosen = EXPENSE_CATS[i]
+            val names = store.cats(false)
+            AlertDialog.Builder(this).setItems(names.toTypedArray()) { _, i ->
+                chosen = names[i]
                 pick.text = "دسته: $chosen"
-            }.show()
+            }.show().keep()
         }
         for (v in listOf<View>(name, amount, day, total, done, pick)) ui.spaced(box, v)
         val builder = AlertDialog.Builder(this).setTitle(if (old == null) "قسط جدید" else "ویرایش قسط")
@@ -722,7 +823,7 @@ class MainActivity : Activity() {
             render()
             offerUndo("قسط حذف شد") { store.putInstallment(old) }
         }
-        builder.show()
+        builder.show().keep()
     }
 
     private fun askNotifications() {
@@ -735,6 +836,12 @@ class MainActivity : Activity() {
     // ---------- تنظیمات و پشتیبان ----------
     private fun settingsScreen() {
         title("تنظیمات")
+        val budget = store.budget()
+        ui.spaced(content, ui.button(if (budget > 0) "بودجه ماهانه: " + money(budget) + " تومان"
+            else "تعیین بودجه ماهانه") { budgetDialog() })
+        ui.spaced(content, ui.button("دسته‌های دلخواه") { go(CATS) })
+        ui.spaced(content, ui.button(if (Lock.enabled(this)) "قفل اپ: روشن (لمس = خاموش)"
+            else "قفل اپ: خاموش (لمس = روشن)") { toggleLock() }, 4, 12)
         ui.spaced(content, ui.button("ذخیره فایل پشتیبان") {
             createDocument(REQUEST_SAVE_BACKUP, "application/json", "daftar-kharj-" + today() + ".json")
         })
@@ -762,6 +869,84 @@ class MainActivity : Activity() {
         ui.spaced(content, ui.text("فونت Vazirmatn با مجوز OFL", 11f, R.color.muted).apply { gravity = Gravity.CENTER })
     }
 
+    private fun budgetDialog() {
+        val old = store.budget()
+        val field = ui.input("مبلغ (سه صفر خودکار)، خالی = بدون بودجه",
+            if (old > 0) toThousands(old) else "") {}
+        field.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        val preview = ui.text(if (old > 0) money(old) + " تومان" else "", 14f, R.color.muted)
+        field.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val value = thousandsToToman(s.toString())
+                preview.text = if (value > 0) money(value) + " تومان" else ""
+            }
+        })
+        val box = ui.column().apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), 0) }
+        ui.spaced(box, field)
+        ui.spaced(box, preview)
+        AlertDialog.Builder(this).setTitle("بودجه ماهانه").setView(box)
+            .setPositiveButton("ذخیره") { _, _ ->
+                store.setBudget(thousandsToToman(field.text.toString()))
+                render()
+            }
+            .setNegativeButton("انصراف", null).show().keep()
+    }
+
+    private fun catsScreen() {
+        title("دسته‌ها")
+        ui.spaced(content, ui.text("دسته‌های اصلی همیشه هستند. اینجا دسته دلخواه اضافه یا حذف کن.", 13f, R.color.muted))
+        for (kind in listOf(false, true)) {
+            val label = if (kind) "دریافتی" else "خرج"
+            ui.spaced(content, ui.text("دسته‌های دلخواه " + label, 14f, R.color.muted, true), 12, 4)
+            for (name in store.customCats(kind)) {
+                val row = card().apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                row.addView(ui.text(name, 15f), LinearLayout.LayoutParams(0, WRAP, 1f))
+                row.addView(ui.button("حذف", textColor = R.color.expense) {
+                    val old = store.customCats(kind)
+                    store.setCustomCats(kind, old - name)
+                    render()
+                    offerUndo("دسته حذف شد؛ ثبت‌های قبلی می‌مانند") { store.setCustomCats(kind, old) }
+                })
+                ui.spaced(content, row, 2, 2)
+            }
+            ui.spaced(content, ui.button("＋ دسته " + label) { catDialog(kind) })
+        }
+    }
+
+    private fun catDialog(kind: Boolean) {
+        val field = ui.input("نام دسته، تا ۲۰ حرف", "") {}
+        AlertDialog.Builder(this).setTitle("دسته تازه").setView(field)
+            .setPositiveButton("افزودن") { _, _ ->
+                val name = cleanCatName(field.text.toString(), store.cats(kind))
+                if (name == null) {
+                    toast("نام خالی، تکراری یا خیلی بلند است.")
+                } else {
+                    store.setCustomCats(kind, store.customCats(kind) + name)
+                    render()
+                }
+            }
+            .setNegativeButton("انصراف", null).show().keep()
+    }
+
+    private fun toggleLock() {
+        if (!Lock.available(this)) return toast("اول در تنظیمات گوشی رمز، الگو یا اثر انگشت بگذار.")
+        val turnOn = !Lock.enabled(this)
+        // برای روشن و خاموش کردن، باید قفل گوشی را وارد کرد
+        Lock.authenticate(this) { ok ->
+            if (ok) {
+                Lock.setEnabled(this, turnOn)
+                if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!turnOn)
+                SpendWidget.refresh(this)
+                render()
+            }
+        }
+    }
+
     private fun createDocument(request: Int, type: String, name: String) {
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
             .setType(type).putExtra(Intent.EXTRA_TITLE, name)
@@ -783,7 +968,7 @@ class MainActivity : Activity() {
 
     private fun copyBackup() {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("daftar-kharj", store.backup()))
+        clipboard.setPrimaryClip(ClipData.newPlainText("daftar-kharj", store.fullBackup()))
         toast("کپی شد. جای امنی نگه دار.")
     }
 
@@ -791,7 +976,7 @@ class MainActivity : Activity() {
         val field = ui.input("متن پشتیبان را اینجا بچسبان", "") {}.apply { maxLines = 6 }
         AlertDialog.Builder(this).setTitle("بازیابی").setView(field)
             .setPositiveButton("بازیابی") { _, _ -> restore(field.text.toString()) }
-            .setNegativeButton("انصراف", null).show()
+            .setNegativeButton("انصراف", null).show().keep()
     }
 
     private fun restore(text: String) {
@@ -821,6 +1006,10 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == Lock.REQUEST) {
+            Lock.finish(resultCode == RESULT_OK)
+            return
+        }
         if (resultCode != RESULT_OK || data == null) return
         if (requestCode == REQUEST_SPEECH) {
             val heard = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return

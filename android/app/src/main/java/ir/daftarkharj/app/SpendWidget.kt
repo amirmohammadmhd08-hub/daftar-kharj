@@ -21,7 +21,7 @@ class SpendWidget : AppWidgetProvider() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         for (id in ids) {
             val views = RemoteViews(context.packageName, R.layout.widget)
-            views.setTextViewText(R.id.widget_amount, "امروز: " + money(spent))
+            views.setTextViewText(R.id.widget_amount, if (Lock.enabled(context)) "امروز: •••" else "امروز: " + money(spent))
             views.setOnClickPendingIntent(R.id.widget_amount, open)
             views.setOnClickPendingIntent(R.id.widget_add, quick)
             views.setOnClickPendingIntent(R.id.widget_root, quick)

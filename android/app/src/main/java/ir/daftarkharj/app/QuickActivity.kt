@@ -42,7 +42,7 @@ class QuickActivity : Activity() {
 
         // پنج دسته پرکاربرد به‌علاوه «سایر»
         val used = store.load().filter { !it.income }.map { it.cat }
-        val cats = orderedCats(EXPENSE_CATS, used).filter { it != "سایر" }.take(5) + "سایر"
+        val cats = orderedCats(store.cats(false), used).filter { it != "سایر" }.take(5) + "سایر"
         for (group in cats.chunked(3)) {
             val line = ui.row()
             for (cat in group) line.addView(ui.tile(catIcon(cat), cat, false, R.color.expense) {

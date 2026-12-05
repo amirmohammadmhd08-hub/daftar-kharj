@@ -247,3 +247,36 @@ fun earlyDue(i: Installment, today: Jalali, upcoming: List<Jalali>): Jalali? =
     (0 until minOf(3, upcoming.size - 1)).map { upcoming[it] to upcoming[it + 1] }
         .firstOrNull { (date, next) -> date.month != today.month && fallsOn(i.day, date, next) && !paidThrough(i, date) }
         ?.first
+
+// ---------- دسته‌های دلخواه، بودجه و مقایسه ----------
+/** دسته‌های اصلی و دلخواه؛ «سایر» همیشه آخر است */
+fun mergeCats(defaults: List<String>, custom: List<String>): List<String> =
+    (defaults.filter { it != "سایر" } + custom).distinct() + "سایر"
+
+/** نام مرتب‌شده دسته تازه، یا null اگر خالی، خیلی بلند یا تکراری باشد */
+fun cleanCatName(raw: String, existing: List<String>): String? {
+    val name = raw.trim().replace(Regex("\\s+"), " ")
+    return name.takeIf { it.isNotEmpty() && it.length <= 20 && it !in existing }
+}
+
+/**
+ * خرج ماه انتخابی و ماه قبلش. اگر upToDay داده شود (ماه جاری)،
+ * از ماه قبل هم فقط تا همان روز حساب می‌شود.
+ */
+fun monthExpenses(items: List<Entry>, year: Int, month: Int, upToDay: Int? = null): List<Entry> =
+    items.filter {
+        if (it.income) return@filter false
+        val j = jalaliOf(it.date)
+        j.year == year && j.month == month && (upToDay == null || j.day <= upToDay)
+    }
+
+fun sumByCat(items: List<Entry>): Map<String, Long> =
+    items.groupBy { it.cat }.mapValues { g -> g.value.sumOf { it.amount } }
+
+/** بیشترین تغییر دسته‌ها نسبت به ماه قبل (مثبت یعنی بیشتر خرج شده) */
+fun catChanges(now: List<Entry>, before: List<Entry>, limit: Int = 3): List<Pair<String, Long>> {
+    val a = sumByCat(now)
+    val b = sumByCat(before)
+    return (a.keys + b.keys).map { it to (a[it] ?: 0L) - (b[it] ?: 0L) }
+        .filter { it.second != 0L }.sortedByDescending { Math.abs(it.second) }.take(limit)
+}

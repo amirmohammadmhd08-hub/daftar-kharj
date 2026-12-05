@@ -8,6 +8,25 @@ import org.json.JSONObject
 class Store(context: Context) {
     private val prefs = context.getSharedPreferences("daftar", Context.MODE_PRIVATE)
 
+    /** بودجه ماهانه به تومان؛ صفر یعنی تعیین نشده */
+    fun budget(): Long = prefs.getLong("budget", 0)
+
+    fun setBudget(value: Long) = prefs.edit().putLong("budget", value).apply()
+
+    fun customCats(income: Boolean): List<String> = try {
+        val array = JSONArray(prefs.getString(catKey(income), "[]"))
+        (0 until array.length()).map { array.getString(it) }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    fun cats(income: Boolean) = mergeCats(if (income) INCOME_CATS else EXPENSE_CATS, customCats(income))
+
+    fun setCustomCats(income: Boolean, list: List<String>) =
+        prefs.edit().putString(catKey(income), JSONArray(list).toString()).apply()
+
+    private fun catKey(income: Boolean) = if (income) "cats_in" else "cats_out"
+
     fun load(): List<Entry> = try {
         decode(prefs.getString("items", "[]") ?: "[]")
     } catch (e: Exception) {
@@ -26,6 +45,9 @@ class Store(context: Context) {
     fun fullBackup(): String = JSONObject()
         .put("entries", JSONArray(encode(load())))
         .put("installments", JSONArray(encodeInstallments(installments())))
+        .put("budget", budget())
+        .put("catsOut", JSONArray(customCats(false)))
+        .put("catsIn", JSONArray(customCats(true)))
         .toString()
 
     fun installments(): List<Installment> = try {
@@ -68,6 +90,15 @@ class Store(context: Context) {
         val incoming = decode(full?.getJSONArray("entries")?.toString() ?: trimmed)
         full?.optJSONArray("installments")?.let { array ->
             for (item in decodeInstallments(array.toString())) putInstallment(item)
+        }
+        if (full != null) {
+            val budget = full.optLong("budget")
+            if (budget > 0) setBudget(budget)
+            for ((key, income) in listOf("catsOut" to false, "catsIn" to true)) {
+                val array = full.optJSONArray(key) ?: continue
+                val names = (0 until array.length()).map { array.getString(it) }
+                setCustomCats(income, (customCats(income) + names).distinct())
+            }
         }
         val ids = incoming.map { it.id }.toSet()
         save(load().filter { it.id !in ids } + incoming)
