@@ -57,6 +57,17 @@ def start():
 
 subprocess.run(["mkdir", "-p", "shots"])
 adb("logcat", "-c")
+# باز کردن پی‌درپی: کادر مبلغ باید هر بار فوکوس داشته باشد
+for attempt in range(8):
+    adb("shell", "am", "force-stop", PKG); adb("logcat", "-c"); start()
+    has = any(n.get("focused") == "true" and "EditText" in n.get("class", "") for n in nodes())
+    print("SCREEN attempt", attempt, "focused" if has else "NOT FOCUSED", flush=True)
+    if not has:
+        out = adb("logcat", "-d", "-s", "DKFOCUS:D").decode("utf-8", "replace").splitlines()
+        print("\n".join("SCREEN log " + l[-200:] for l in out[:150]))
+        failures.append("autofocus on launch %d" % attempt)
+        break
+adb("shell", "am", "force-stop", PKG)
 start(); shot("01-home"); diag("start")
 type_amount("85"); shot("02-typed"); diag("typed")
 if not find("۸۵"):

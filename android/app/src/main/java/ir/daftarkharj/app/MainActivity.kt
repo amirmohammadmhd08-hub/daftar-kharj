@@ -75,6 +75,7 @@ class MainActivity : Activity() {
     private val hideUndo = Runnable { clearUndo() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        android.util.Log.d("DKFOCUS", "onCreate")
         super.onCreate(savedInstanceState)
         store = Store(this)
         ui = Ui(this)
@@ -125,6 +126,7 @@ class MainActivity : Activity() {
     }
 
     override fun onResume() {
+        android.util.Log.d("DKFOCUS", "onResume")
         super.onResume()
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!Lock.enabled(this))
         render()
@@ -211,6 +213,7 @@ class MainActivity : Activity() {
     }
 
     private fun render() {
+        android.util.Log.d("DKFOCUS", "private fun render")
         content.removeAllViews()
         amountField = null
         if (Lock.locked(this)) {
@@ -229,6 +232,7 @@ class MainActivity : Activity() {
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
+        android.util.Log.d("DKFOCUS", "onWindowFocusChanged")
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && screen == ENTRY && editing == null) amountField?.let { openKeyboard(it) }
     }
@@ -324,6 +328,9 @@ class MainActivity : Activity() {
             setPadding(ui.dp(8), 0, ui.dp(8), 0)
         }
         amountField = amount
+        amount.setOnFocusChangeListener { v, has ->
+            android.util.Log.d("DKFOCUS", "field ${System.identityHashCode(v)} focus=$has", Throwable())
+        }
         ui.spaced(content, amount, 2, 0)
         showPreview()
         ui.spaced(content, preview, 0, 2)
