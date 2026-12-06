@@ -116,9 +116,22 @@ tap("جابه‌جایی"); tap_field(); enter("80"); shot("82-transfer"); tap("
 expect("۴۰۰٬۰۰۰ تومان", "transfer from"); expect("۸۰٬۰۰۰ تومان", "transfer to"); shot("83-after-transfer")
 adb("shell", "am", "force-stop", PKG); start()
 
-# بدون مجوز پیامک
-if b"RECEIVE_SMS" in adb("shell", "dumpsys package ir.daftarkharj.app | grep -i RECEIVE_SMS"):
-    failures.append("app still requests the SMS permission")
+# مرحله ۹: پیامک بانک (عددها ساختگی‌اند)
+adb("shell", "pm", "grant", PKG, "android.permission.RECEIVE_SMS")
+adb("shell", "pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
+tap("تنظیمات"); reveal("پیامک بانک: خاموش"); tap("پیامک بانک: خاموش"); shot("90-sms-dialog"); tap("ادامه")
+reveal("پیامک بانک: روشن"); expect("پیامک بانک: روشن", "sms enabled"); shot("91-sms-on")
+adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(2)
+print("SCREEN sms-send", adb("emu", "sms", "send", "1000",
+    "برداشت مبلغ 992,000 ریال مانده: 5,000 ریال").decode("utf-8", "replace"))
+time.sleep(8)
+adb("shell", "cmd", "statusbar", "expand-notifications"); time.sleep(3); shot("92-notification")
+expect("۹۹٬۲۰۰", "sms notification"); tap("۹۹٬۲۰۰"); time.sleep(3); shot("93-confirm")
+expect("با لمس دسته", "sms confirm window"); tap("خوراک"); time.sleep(2)
+adb("shell", "cmd", "statusbar", "collapse"); adb("shell", "am", "force-stop", PKG); start()
+reveal("برداشت") ; shot("94-after-sms")
+tap("گزارش"); reveal("۹۹٬۲۰۰"); expect("۹۹٬۲۰۰", "sms entry saved"); shot("95-sms-entry")
+adb("shell", "am", "force-stop", PKG); start()
 
 # پشتیبان: ذخیره، پاک کردن کامل اپ، بازیابی (دو بار) و مقایسه
 import json

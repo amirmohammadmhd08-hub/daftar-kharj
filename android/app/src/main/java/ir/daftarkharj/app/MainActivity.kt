@@ -36,6 +36,7 @@ private const val REQUEST_OPEN_BACKUP = 4
 private const val REQUEST_NOTIFY = 5
 private const val REQUEST_FOLDER = 6
 private const val REQUEST_PDF = 8
+private const val REQUEST_SMS = 9
 
 private const val ENTRY = 0
 private const val REPORT = 1
@@ -1250,11 +1251,7 @@ class MainActivity : Activity() {
         section("قفل و پیامک")
         pair(ui.button(if (Lock.enabled(this)) "قفل اپ: روشن (لمس = خاموش)"
             else "قفل اپ: خاموش (لمس = روشن)") { toggleLock() },
-            ui.button("ثبت از پیامک بانک") {
-                AlertDialog.Builder(this).setTitle("ثبت از پیامک بانک")
-                    .setMessage("اپ پیامک‌ها را نمی‌خواند، پس هیچ مجوزی نمی‌خواهد. پیامک بانک را کپی کن و در صفحه اصلی «چسباندن پیامک بانک» را بزن، یا از برنامه پیامک گزینه «اشتراک‌گذاری» را بزن و دفتر خرج را انتخاب کن.")
-                    .setPositiveButton("باشه", null).show().keep()
-            })
+            ui.button(if (SmsBank.enabled(this)) "پیامک بانک: روشن" else "پیامک بانک: خاموش") { toggleSms() })
 
         section("پشتیبان و خروجی")
         pair(ui.button("ذخیره فایل پشتیبان") {
@@ -1545,6 +1542,46 @@ class MainActivity : Activity() {
                 }
             }
             .setNegativeButton("انصراف", null).show().keep()
+    }
+
+    private fun toggleSms() {
+        if (SmsBank.enabled(this)) {
+            SmsBank.setEnabled(this, false)
+            render()
+            return
+        }
+        AlertDialog.Builder(this).setTitle("ثبت از پیامک بانک")
+            .setMessage("اپ از این به بعد پیامک‌های تازه را می‌بیند. اگر تراکنش بانکی باشد اعلان می‌دهد و تا تأیید نکنی چیزی ثبت نمی‌شود. پیامک‌های قبلی خوانده نمی‌شوند، متن پیامک ذخیره نمی‌شود و چیزی جایی فرستاده نمی‌شود.")
+            .setPositiveButton("ادامه") { _, _ ->
+                val wanted = mutableListOf(Manifest.permission.RECEIVE_SMS)
+                if (Build.VERSION.SDK_INT >= 33) wanted.add(Manifest.permission.POST_NOTIFICATIONS)
+                requestPermissions(wanted.toTypedArray(), REQUEST_SMS)
+            }
+            .setNegativeButton("انصراف", null).show().keep()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_SMS) return
+        if (SmsBank.allowed(this)) {
+            SmsBank.setEnabled(this, true)
+            render()
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            if (Build.VERSION.SDK_INT >= 24 && !manager.areNotificationsEnabled())
+                toast("اعلان اپ را هم از تنظیمات گوشی روشن کن.")
+            return
+        }
+        AlertDialog.Builder(this).setTitle("اجازه پیامک داده نشد")
+            .setMessage("برای اپی که از بازار نصب نشده، اندروید ممکن است این اجازه را ببندد. یک بار این کار را بکن: در صفحه‌ای که باز می‌شود، منوی سه‌نقطه بالا ← «Allow restricted settings». بعد Permissions ← SMS ← Allow. اگر منوی سه‌نقطه نبود، همین‌جا Permissions را باز کن. بعد برگرد و دوباره «پیامک بانک» را روشن کن.")
+            .setPositiveButton("تنظیمات اپ") { _, _ ->
+                try {
+                    startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:$packageName")))
+                } catch (e: ActivityNotFoundException) {
+                    toast("تنظیمات باز نشد.")
+                }
+            }
+            .setNegativeButton("بستن", null).show().keep()
     }
 
     private fun toggleLock() {
