@@ -36,7 +36,6 @@ private const val REQUEST_OPEN_BACKUP = 4
 private const val REQUEST_NOTIFY = 5
 private const val REQUEST_FOLDER = 6
 private const val REQUEST_PDF = 8
-private const val REQUEST_SMS = 9
 
 private const val ENTRY = 0
 private const val REPORT = 1
@@ -445,7 +444,9 @@ class MainActivity : Activity() {
             progress = minOf(100L, spent * 100 / budget).toInt()
         })
         card.addView(ui.text(if (over) money(spent - budget) + " تومان بیشتر از بودجه"
-            else money(budget - spent) + " تومان مانده", 13f, if (over) R.color.expense else R.color.muted, over))
+            else money(budget - spent) + " تومان مانده", 13f,
+            if (over) R.color.expense else if (spent * 100 >= budget * 80) R.color.warm else R.color.muted,
+            over || spent * 100 >= budget * 80))
         ui.spaced(content, card, 2, 2)
     }
 
@@ -464,7 +465,7 @@ class MainActivity : Activity() {
         val card = card()
         card.addView(ui.text("سقف دسته‌ها", 15f, isBold = true))
         for (c in warn) card.addView(ui.text(c.cat + ": " + money(c.spent) + " از " + money(c.budget) +
-            (if (c.over) " · بیشتر از سقف" else " · نزدیک سقف"), 13f, if (c.over) R.color.expense else R.color.muted))
+            (if (c.over) " · بیشتر از سقف" else " · نزدیک سقف"), 13f, if (c.over) R.color.expense else R.color.warm, true))
         card.setOnClickListener { go(LIMITS) }
         ui.spaced(content, card, 10, 4)
     }
@@ -1244,12 +1245,16 @@ class MainActivity : Activity() {
             else "تعیین بودجه ماهانه") { budgetDialog() },
             ui.button("بودجه هر دسته") { go(LIMITS) })
         pair(ui.button("حساب‌ها و موجودی") { go(ACCOUNTS) }, ui.button("خرج‌های تکراری") { go(TEMPLATES) })
-        pair(ui.button("دسته‌های دلخواه") { go(CATS) }, null)
+        pair(ui.button("دسته‌ها (کم و زیاد)") { go(CATS) }, null)
 
         section("قفل و پیامک")
         pair(ui.button(if (Lock.enabled(this)) "قفل اپ: روشن (لمس = خاموش)"
             else "قفل اپ: خاموش (لمس = روشن)") { toggleLock() },
-            ui.button(if (SmsBank.enabled(this)) "پیامک بانک: روشن" else "پیامک بانک: خاموش") { toggleSms() })
+            ui.button("ثبت از پیامک بانک") {
+                AlertDialog.Builder(this).setTitle("ثبت از پیامک بانک")
+                    .setMessage("اپ پیامک‌ها را نمی‌خواند، پس هیچ مجوزی نمی‌خواهد. پیامک بانک را کپی کن و در صفحه اصلی «چسباندن پیامک بانک» را بزن، یا از برنامه پیامک گزینه «اشتراک‌گذاری» را بزن و دفتر خرج را انتخاب کن.")
+                    .setPositiveButton("باشه", null).show().keep()
+            })
 
         section("پشتیبان و خروجی")
         pair(ui.button("ذخیره فایل پشتیبان") {
@@ -1305,25 +1310,36 @@ class MainActivity : Activity() {
 
     private fun catsScreen() {
         title("دسته‌ها")
-        ui.spaced(content, ui.text("دسته‌های اصلی همیشه هستند. اینجا دسته دلخواه اضافه یا حذف کن.", 13f, R.color.muted))
+        ui.spaced(content, ui.text("هر دسته‌ای را می‌شود حذف کرد (جز «سایر»). ثبت‌های قبلی همان دسته می‌مانند و در گزارش دیده می‌شوند.", 13f, R.color.muted))
         for (kind in listOf(false, true)) {
             val label = if (kind) "دریافتی" else "خرج"
-            ui.spaced(content, ui.text("دسته‌های دلخواه " + label, 14f, R.color.muted, true), 12, 4)
-            for (name in store.customCats(kind)) {
+            ui.spaced(content, ui.text("دسته‌های " + label, 14f, R.color.muted, true), 12, 4)
+            val defaults = if (kind) INCOME_CATS else EXPENSE_CATS
+            val hidden = store.hiddenCats(kind)
+            for (name in store.cats(kind).filter { it != "سایر" }) {
                 val row = card().apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
                 row.addView(ui.text(name, 15f), LinearLayout.LayoutParams(0, WRAP, 1f))
                 row.addView(ui.button("حذف", textColor = R.color.expense) {
-                    val old = store.customCats(kind)
-                    store.setCustomCats(kind, old - name)
+                    val oldCustom = store.customCats(kind)
+                    store.setCustomCats(kind, oldCustom - name)
+                    if (name in defaults) store.setHiddenCats(kind, hidden + name)
                     render()
-                    offerUndo("دسته حذف شد؛ ثبت‌های قبلی می‌مانند") { store.setCustomCats(kind, old) }
+                    offerUndo("دسته حذف شد؛ ثبت‌های قبلی می‌مانند") {
+                        store.setCustomCats(kind, oldCustom)
+                        store.setHiddenCats(kind, hidden)
+                    }
                 })
                 ui.spaced(content, row, 2, 2)
             }
             ui.spaced(content, ui.button("＋ دسته " + label) { catDialog(kind) })
+            if (hidden.isNotEmpty()) ui.spaced(content, ui.button("برگرداندن دسته‌های حذف‌شده (" +
+                faDigits("${hidden.size}") + ")") {
+                store.setHiddenCats(kind, emptyList())
+                render()
+            })
         }
     }
 
@@ -1529,46 +1545,6 @@ class MainActivity : Activity() {
                 }
             }
             .setNegativeButton("انصراف", null).show().keep()
-    }
-
-    private fun toggleSms() {
-        if (SmsBank.enabled(this)) {
-            SmsBank.setEnabled(this, false)
-            render()
-            return
-        }
-        AlertDialog.Builder(this).setTitle("ثبت از پیامک بانک")
-            .setMessage("اپ از این به بعد پیامک‌های تازه را می‌بیند. اگر تراکنش بانکی باشد اعلان می‌دهد و تا تأیید نکنی چیزی ثبت نمی‌شود. پیامک‌های قبلی خوانده نمی‌شوند، متن پیامک ذخیره نمی‌شود و چیزی جایی فرستاده نمی‌شود.")
-            .setPositiveButton("ادامه") { _, _ ->
-                val wanted = mutableListOf(Manifest.permission.RECEIVE_SMS)
-                if (Build.VERSION.SDK_INT >= 33) wanted.add(Manifest.permission.POST_NOTIFICATIONS)
-                requestPermissions(wanted.toTypedArray(), REQUEST_SMS)
-            }
-            .setNegativeButton("انصراف", null).show().keep()
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode != REQUEST_SMS) return
-        if (SmsBank.allowed(this)) {
-            SmsBank.setEnabled(this, true)
-            render()
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-            if (Build.VERSION.SDK_INT >= 24 && !manager.areNotificationsEnabled())
-                toast("اعلان اپ را هم از تنظیمات گوشی روشن کن.")
-            return
-        }
-        AlertDialog.Builder(this).setTitle("اجازه پیامک داده نشد")
-            .setMessage("برای اپی که از بازار نصب نشده، اندروید ممکن است این اجازه را ببندد. در صفحه تنظیمات اپ: منوی سه‌نقطه ← «Allow restricted settings»، سپس Permissions ← SMS ← Allow. بعد برگرد و دوباره روشنش کن.")
-            .setPositiveButton("تنظیمات اپ") { _, _ ->
-                try {
-                    startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        android.net.Uri.parse("package:$packageName")))
-                } catch (e: ActivityNotFoundException) {
-                    toast("تنظیمات باز نشد.")
-                }
-            }
-            .setNegativeButton("بستن", null).show().keep()
     }
 
     private fun toggleLock() {

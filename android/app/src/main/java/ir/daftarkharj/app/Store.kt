@@ -20,7 +20,19 @@ class Store(context: Context) {
         emptyList()
     }
 
-    fun cats(income: Boolean) = mergeCats(if (income) INCOME_CATS else EXPENSE_CATS, customCats(income))
+    /** دسته‌های اصلی که کاربر پنهان کرده؛ «سایر» هرگز پنهان نمی‌شود */
+    fun hiddenCats(income: Boolean): List<String> = try {
+        val array = JSONArray(prefs.getString(if (income) "hide_in" else "hide_out", "[]"))
+        (0 until array.length()).map { array.getString(it) }.filter { it != "سایر" }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    fun setHiddenCats(income: Boolean, list: List<String>) =
+        prefs.edit().putString(if (income) "hide_in" else "hide_out", JSONArray(list).toString()).apply()
+
+    fun cats(income: Boolean) = mergeCats((if (income) INCOME_CATS else EXPENSE_CATS)
+        .filter { it !in hiddenCats(income) }, customCats(income))
 
     fun setCustomCats(income: Boolean, list: List<String>) =
         prefs.edit().putString(catKey(income), JSONArray(list).toString()).apply()
@@ -53,6 +65,8 @@ class Store(context: Context) {
         .put("budget", budget())
         .put("catsOut", JSONArray(customCats(false)))
         .put("catsIn", JSONArray(customCats(true)))
+        .put("hideOut", JSONArray(hiddenCats(false)))
+        .put("hideIn", JSONArray(hiddenCats(true)))
         .toString()
 
     fun installments(): List<Installment> = try {
@@ -235,6 +249,10 @@ class Store(context: Context) {
         if (full != null) {
             val budget = full.optLong("budget")
             if (budget > 0) setBudget(budget)
+            for ((key, income) in listOf("hideOut" to false, "hideIn" to true)) {
+                val array = full.optJSONArray(key) ?: continue
+                setHiddenCats(income, (0 until array.length()).map { array.getString(it) })
+            }
             for ((key, income) in listOf("catsOut" to false, "catsIn" to true)) {
                 val array = full.optJSONArray(key) ?: continue
                 val names = (0 until array.length()).map { array.getString(it) }

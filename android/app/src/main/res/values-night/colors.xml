@@ -7,5 +7,6 @@
     <color name="accent">#4FC7AC</color>
     <color name="on_accent">#0C1312</color>
     <color name="expense">#F0937C</color>
-    <color name="income">#81C784</color>
+    <color name="income">#7FBDEB</color>
+    <color name="warm">#FFC857</color>
 </resources>
