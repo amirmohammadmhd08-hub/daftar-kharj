@@ -22,8 +22,12 @@ def scroll():
 
 tap("تنظیمات"); tap("تعیین بودجه"); tap_field(); enter("100"); shot("30-budget-dialog"); tap("ذخیره"); tap("بازگشت")
 expect("بودجه ماه:", "budget card"); expect("تومان مانده", "budget left"); shot("31-home-budget")
-tap("تنظیمات"); tap("دسته‌ها (کم و زیاد)"); tap("＋ دسته خرج"); tap_field(); enter("Cafe"); tap("افزودن")
-expect("Cafe", "custom category list"); shot("32-cats"); tap("بازگشت")
+tap("تنظیمات"); tap("دسته‌ها (کم و زیاد)"); find("＋ دسته خرج") or scroll(); find("＋ دسته خرج") or scroll()
+tap("＋ دسته خرج"); tap_field(); enter("Cafe"); tap("افزودن")
+expect("Cafe", "custom category list"); shot("32-cats")
+for _ in range(3):
+    adb("shell", "input", "swipe", "500", "400", "500", "1500", "200")
+time.sleep(1); tap("بازگشت")
 tap("بیشتر"); find("Cafe") or scroll(); expect("Cafe", "custom category tile"); shot("33-tiles")
 start(); tap("گزارش"); expect("مقایسه با", "comparison"); shot("34-compare"); tap("بازگشت")
 
