@@ -23,6 +23,16 @@ android {
                 keyAlias 'daftar'
                 keyPassword System.getenv('KEYSTORE_PASSWORD')
             }
+            // نسخه انتشار با همان کلید امضا می‌شود تا روی نسخه‌های قبلی نصب شود
+            release {
+                storeFile file(keystore)
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias 'daftar'
+                keyPassword System.getenv('KEYSTORE_PASSWORD')
+            }
+        }
+        buildTypes {
+            release { signingConfig signingConfigs.release }
         }
     }
     compileOptions {
