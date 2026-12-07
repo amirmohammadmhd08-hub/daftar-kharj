@@ -1274,6 +1274,7 @@ class MainActivity : Activity() {
         })
         pair(ui.button("خروجی اکسل (CSV)") { createDocument(REQUEST_CSV, "text/csv", "kharj.csv") }, null)
         ui.spaced(content, ui.text("اطلاعات فقط روی همین گوشی است و با حذف برنامه پاک می‌شود.", 13f, R.color.muted))
+        ui.spaced(content, ui.button("درباره و تماس با ما") { aboutDialog() }, 12, 0)
         ui.spaced(content, ui.text("طراحی توسط امیرمحمد مردانی", 14f, R.color.fg, true)
             .apply { gravity = Gravity.CENTER }, 24, 4)
         ui.spaced(content, ui.text("فونت Vazirmatn با مجوز OFL", 11f, R.color.muted).apply { gravity = Gravity.CENTER })
@@ -1579,6 +1580,27 @@ class MainActivity : Activity() {
                         android.net.Uri.parse("package:$packageName")))
                 } catch (e: ActivityNotFoundException) {
                     toast("تنظیمات باز نشد.")
+                }
+            }
+            .setNegativeButton("بستن", null).show().keep()
+    }
+
+    private fun aboutDialog() {
+        val version = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" }
+        AlertDialog.Builder(this).setTitle("دفتر خرج " + faDigits(version ?: ""))
+            .setMessage("طراحی و توسعه: امیرمحمد مردانی\n\nایمیل: amirmohammadmhd08@gmail.com\nتلفن: 09134852710\n\nاطلاعات شما فقط روی همین گوشی می‌ماند و چیزی به اینترنت فرستاده نمی‌شود.")
+            .setPositiveButton("ارسال ایمیل") { _, _ ->
+                try {
+                    startActivity(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:amirmohammadmhd08@gmail.com")))
+                } catch (e: ActivityNotFoundException) {
+                    toast("برنامه ایمیل پیدا نشد.")
+                }
+            }
+            .setNeutralButton("تماس") { _, _ ->
+                try {
+                    startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:09134852710")))
+                } catch (e: ActivityNotFoundException) {
+                    toast("برنامه تماس پیدا نشد.")
                 }
             }
             .setNegativeButton("بستن", null).show().keep()
