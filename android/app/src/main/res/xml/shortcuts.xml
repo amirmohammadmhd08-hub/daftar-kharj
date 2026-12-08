@@ -6,7 +6,7 @@
         android:shortcutShortLabel="@string/quick_add">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="ir.daftarkharj.app"
+            android:targetPackage="idafterkharj.app"
             android:targetClass="ir.daftarkharj.app.QuickActivity" />
     </shortcut>
 </shortcuts>

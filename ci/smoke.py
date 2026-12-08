@@ -1,7 +1,7 @@
 """آزمایش دود روی گوشی مجازی: اپ را باز می‌کند، چند کار اصلی را انجام می‌دهد و عکس می‌گیرد."""
 import re, subprocess, sys, time, xml.etree.ElementTree as ET
 
-PKG = "ir.daftarkharj.app"
+PKG = "idafterkharj.app"
 failures = []
 
 def adb(*args):
@@ -52,7 +52,7 @@ def diag(tag):
     print("SCREEN diag", tag, "| focused:", focused, "|", " / ".join((win + ime).split()), flush=True)
 
 def start():
-    adb("shell", "am", "start", "-n", PKG + "/.MainActivity")
+    adb("shell", "am", "start", "-n", PKG + "/ir.daftarkharj.app.MainActivity")
     time.sleep(6)
     # تا پنجره اپ فوکوس سیستم را نگرفته، کلیدها گم می‌شوند
     for _ in range(15):

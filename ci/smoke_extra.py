@@ -37,12 +37,12 @@ adb("shell", "am", "force-stop", PKG); start(); tap("بیشتر"); find("Cafe") 
 enter("7"); tap("Cafe"); shot("40-saved-cafe")
 tap("گزارش"); tap("ماه قبل"); tap("جستجو در همه"); enter("Cafe"); adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1)
 find("در همه ماه‌ها:") or scroll(); expect("در همه ماه‌ها:", "search all months"); shot("41-search")
-if b"quick" not in adb("shell", "dumpsys shortcut | grep -A3 ir.daftarkharj.app"):
+if b"quick" not in adb("shell", "dumpsys shortcut | grep -A3 idafterkharj.app"):
     failures.append("shortcut not registered")
 # باز شدن مثل لمس آیکون، تا اینترو هم اجرا شود
 adb("shell", "am", "force-stop", PKG)
 adb("shell", "am", "start", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
-    "-n", PKG + "/.MainActivity")
+    "-n", PKG + "/ir.daftarkharj.app.MainActivity")
 time.sleep(8); shot("42-after-intro")
 expect("جزئیات", "home after intro")
 if find("طراحی توسط"):
