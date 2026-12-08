@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>دفتر خرج</title>
+<meta name="theme-color" content="#0D6E5E">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="دفتر خرج">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1 id="title">دفتر خرج</h1><button id="back" class="ghost" hidden>بازگشت</button></header>
+<main id="main"></main>
+<nav id="nav">
+  <button data-tab="entry">ثبت</button><button data-tab="list">فهرست</button>
+  <button data-tab="report">گزارش</button><button data-tab="settings">تنظیمات</button>
+</nav>
+<div id="toast" role="status"></div>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
