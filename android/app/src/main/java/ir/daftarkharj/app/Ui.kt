@@ -20,8 +20,8 @@ const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 private val CAT_ICONS = mapOf(
     "خوراک" to R.drawable.ic_food, "رفت‌وآمد" to R.drawable.ic_car, "خرید" to R.drawable.ic_bag,
     "قبض و اجاره" to R.drawable.ic_bill, "درمان" to R.drawable.ic_health, "تفریح" to R.drawable.ic_fun,
-    "اسنپ‌پی" to R.drawable.ic_card, "دیجی‌پی" to R.drawable.ic_wallet, "قسط موتور" to R.drawable.ic_moto,
-    "ضایعات انبار" to R.drawable.ic_trash, "حقوق" to R.drawable.ic_wallet, "فروش" to R.drawable.ic_tag,
+    "اسنپ‌پی" to R.drawable.ic_card, "دیجی‌پی" to R.drawable.ic_wallet, "کارت به کارت" to R.drawable.ic_card,
+    "حقوق" to R.drawable.ic_wallet, "فروش" to R.drawable.ic_tag,
     "طلب برگشتی" to R.drawable.ic_back)
 
 fun catIcon(cat: String) = CAT_ICONS[cat] ?: R.drawable.ic_box

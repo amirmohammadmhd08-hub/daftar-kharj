@@ -1035,7 +1035,7 @@ class MainActivity : Activity() {
         total.inputType = InputType.TYPE_CLASS_NUMBER
         val done = ui.input("چند قسط تا حالا داده‌ای؟", old?.done?.takeIf { it > 0 }?.toString() ?: "") {}
         done.inputType = InputType.TYPE_CLASS_NUMBER
-        var chosen = old?.cat ?: "قسط موتور"
+        var chosen = old?.cat ?: "سایر"
         lateinit var pick: TextView
         pick = ui.button("دسته: $chosen") {
             val names = store.cats(false)
