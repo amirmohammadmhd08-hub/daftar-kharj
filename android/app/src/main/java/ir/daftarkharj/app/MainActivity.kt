@@ -345,14 +345,12 @@ class MainActivity : Activity() {
         val spentToday = items.filter { !it.income && it.date == today }.sumOf { it.amount }
 
         val spentMonth = inMonth.filter { !it.income }.sumOf { it.amount }
-        val hero = card()
-        hero.addView(ui.text("مانده ماه", 13f, R.color.muted))
-        hero.addView(ui.text((if (balance < 0) "−" else "＋") + money(Math.abs(balance)) + " تومان", 28f,
-            if (balance < 0) R.color.expense else R.color.fg, true))
-        hero.addView(ui.text("امروز: −" + money(spentToday) + "  ·  این ماه: −" + money(spentMonth), 13f, R.color.muted))
-        ui.spaced(content, hero, 2, 4)
         val head = ui.row()
-        head.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        val summary = ui.column()
+        summary.addView(ui.text((if (balance < 0) "−" else "＋") + money(Math.abs(balance)) + " تومان", 22f,
+            if (balance < 0) R.color.expense else R.color.fg, true))
+        summary.addView(ui.text("مانده ماه · امروز: −" + money(spentToday) + " · ماه: −" + money(spentMonth), 12f, R.color.muted))
+        head.addView(summary, LinearLayout.LayoutParams(0, WRAP, 1f))
         head.addView(ui.iconButton(R.drawable.ic_chart, "گزارش") { go(REPORT) })
         head.addView(View(this), LinearLayout.LayoutParams(ui.dp(6), 1))
         head.addView(ui.iconButton(R.drawable.ic_calendar, "قسط‌ها") { go(PLANS) })
