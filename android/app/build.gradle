@@ -10,8 +10,8 @@ android {
         applicationId 'idafterkharj.app'
         minSdk 23
         targetSdk 35
-        versionCode 23
-        versionName '3.13.3'
+        versionCode 24
+        versionName '3.14.0'
     }
     // کلید امضا در مخزن نیست؛ در ساخت GitHub از Secrets می‌آید
     def keystore = System.getenv('KEYSTORE_FILE')

@@ -344,12 +344,15 @@ class MainActivity : Activity() {
         val balance = inMonth.sumOf { if (it.income) it.amount else -it.amount }
         val spentToday = items.filter { !it.income && it.date == today }.sumOf { it.amount }
 
+        val spentMonth = inMonth.filter { !it.income }.sumOf { it.amount }
+        val hero = card()
+        hero.addView(ui.text("مانده ماه", 13f, R.color.muted))
+        hero.addView(ui.text((if (balance < 0) "−" else "＋") + money(Math.abs(balance)) + " تومان", 28f,
+            if (balance < 0) R.color.expense else R.color.fg, true))
+        hero.addView(ui.text("امروز: −" + money(spentToday) + "  ·  این ماه: −" + money(spentMonth), 13f, R.color.muted))
+        ui.spaced(content, hero, 2, 4)
         val head = ui.row()
-        val summary = ui.column()
-        summary.addView(ui.text("امروز: −" + money(spentToday), 15f, R.color.expense, true))
-        summary.addView(ui.text("مانده ماه: " + (if (balance < 0) "−" else "＋") + money(Math.abs(balance)),
-            13f, if (balance < 0) R.color.expense else R.color.muted))
-        head.addView(summary, LinearLayout.LayoutParams(0, WRAP, 1f))
+        head.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         head.addView(ui.iconButton(R.drawable.ic_chart, "گزارش") { go(REPORT) })
         head.addView(View(this), LinearLayout.LayoutParams(ui.dp(6), 1))
         head.addView(ui.iconButton(R.drawable.ic_calendar, "قسط‌ها") { go(PLANS) })
@@ -395,6 +398,7 @@ class MainActivity : Activity() {
         showPreview()
         ui.spaced(content, preview, 0, 2)
 
+        dayChips()
         accountPicker(items)
         categoryGrid(items, tint)
 
@@ -433,6 +437,19 @@ class MainActivity : Activity() {
             recent(items)
             monthTop(inMonth)
         }
+    }
+
+    /** انتخاب سریع تاریخ: امروز، دیروز یا تاریخ دیگر */
+    private fun dayChips() {
+        val isYesterday = customWhen && date == today(-1)
+        val isToday = !customWhen || date == today()
+        val row = ui.row()
+        row.addView(ui.button("امروز", if (isToday) R.color.accent else R.color.soft,
+            if (isToday) R.color.on_accent else R.color.fg) { date = today(); customWhen = false; render() }, ui.weighted())
+        row.addView(ui.button("دیروز", if (isYesterday) R.color.accent else R.color.soft,
+            if (isYesterday) R.color.on_accent else R.color.fg) { date = today(-1); time = nowTime(); customWhen = true; render() }, ui.weighted())
+        row.addView(ui.button("تاریخ دیگر") { pickDate() }, ui.weighted())
+        ui.spaced(content, row, 2, 2)
     }
 
     private fun budgetCard(spent: Long) {
