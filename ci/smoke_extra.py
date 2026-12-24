@@ -6,6 +6,11 @@ tap("قسط‌ها"); tap("قسط جدید"); expect("تعداد کل اقساط
 tap("تنظیمات"); expect("پشتیبان خودکار", "auto backup"); shot("22-settings"); tap("بازگشت")
 
 # مرحله ۳: بودجه، دسته دلخواه، مقایسه، قفل
+def top():
+    for _ in range(4):
+        adb("shell", "input", "swipe", "500", "1200", "500", "300", "200")
+    time.sleep(1)
+
 def enter(value):
     adb("shell", "input", "text", value); time.sleep(1)
 
@@ -29,13 +34,13 @@ for _ in range(3):
     adb("shell", "input", "swipe", "500", "400", "500", "1500", "200")
 time.sleep(1); tap("بازگشت")
 tap("بیشتر"); find("Cafe") or scroll(); expect("Cafe", "custom category tile"); shot("33-tiles")
-start(); tap("گزارش"); expect("مقایسه با", "comparison"); shot("34-compare"); tap("بازگشت")
+start(); top(); tap("گزارش"); expect("مقایسه با", "comparison"); shot("34-compare"); tap("بازگشت")
 
 # مرحله ۴: جستجوی همه ماه‌ها، میانبر، اینترو
 # بستن کامل تا کادر مبلغ خالی باشد
 adb("shell", "am", "force-stop", PKG); start(); tap("بیشتر"); find("Cafe") or scroll()
 enter("7"); tap("Cafe"); shot("40-saved-cafe")
-tap("گزارش"); tap("ماه قبل"); tap("جستجو در همه"); enter("Cafe"); adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1)
+top(); tap("گزارش"); tap("ماه قبل"); tap("جستجو در همه"); enter("Cafe"); adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1)
 find("در همه ماه‌ها:") or scroll(); expect("در همه ماه‌ها:", "search all months"); shot("41-search")
 if b"quick" not in adb("shell", "dumpsys shortcut | grep -A3 idafterkharj.app"):
     failures.append("shortcut not registered")
