@@ -40,7 +40,7 @@ start(); top(); tap("گزارش"); expect("مقایسه با", "comparison"); sh
 # بستن کامل تا کادر مبلغ خالی باشد
 adb("shell", "am", "force-stop", PKG); start(); tap("بیشتر"); find("Cafe") or scroll()
 enter("7"); tap("Cafe"); shot("40-saved-cafe")
-top(); tap("گزارش"); tap("ماه قبل"); tap("جستجو در همه"); enter("Cafe"); adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1)
+adb("shell", "am", "force-stop", PKG); start(); tap("گزارش"); tap("ماه قبل"); tap("جستجو در همه"); enter("Cafe"); adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1)
 find("در همه ماه‌ها:") or scroll(); expect("در همه ماه‌ها:", "search all months"); shot("41-search")
 if b"quick" not in adb("shell", "dumpsys shortcut | grep -A3 idafterkharj.app"):
     failures.append("shortcut not registered")
