@@ -8,7 +8,7 @@ tap("تنظیمات"); expect("پشتیبان خودکار", "auto backup"); sho
 # مرحله ۳: بودجه، دسته دلخواه، مقایسه، قفل
 def top():
     for _ in range(4):
-        adb("shell", "input", "swipe", "500", "1200", "500", "300", "200")
+        adb("shell", "input", "swipe", "500", "900", "500", "150", "200")
     time.sleep(1)
 
 def enter(value):
