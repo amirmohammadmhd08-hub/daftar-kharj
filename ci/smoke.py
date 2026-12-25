@@ -71,7 +71,7 @@ for attempt in range(6):
     if not has:
         failures.append("autofocus on launch %d" % attempt)
 adb("shell", "pm", "clear", PKG)
-start(); shot("01-home"); diag("start")
+start(); time.sleep(3); shot("01-home"); diag("start")
 type_amount("85"); shot("02-typed"); diag("typed")
 if not find("۸۵"):
     failures.append("autofocus: typing without touching the field did nothing")
